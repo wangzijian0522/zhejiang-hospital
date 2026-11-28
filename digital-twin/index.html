@@ -289,7 +289,7 @@
       <div class="qualitybox"><b>画质</b><select id="quality-select"><option value="auto">自动</option><option value="high">高</option><option value="medium">中</option><option value="low">低</option></select><span class="qnote">按帧率自动选择</span></div>
       <div class="timebox">
         <div class="row"><b>时间 / 太阳</b><span id="time-val">12:00</span><button id="time-play">▶ 播放</button><label style="display:flex;align-items:center;gap:3px;font-size:11px;cursor:pointer"><input type="checkbox" id="time-realtime"> 实时</label></div>
-        <input type="range" id="time-slider" min="0" max="24" step="0.05" value="12">
+        <input type="range" id="time-slider" min="0" max="24" step="0.05" value="17">
       </div>
       <div class="weatherbox">
         <b>天气</b>
@@ -778,7 +778,8 @@ function clampView() {
 }
 
 // ---------- 时间 / 太阳 ----------
-const timeState = { hour: 12, playing: false, speed: 0.35 }; // 默认 12:00，小时/秒（约70秒一整天）
+// 默认 17:00：Unity 场景正午太阳直射、白模城市和水面会整片过曝，17 点侧光层次最好
+const timeState = { hour: 17, playing: false, speed: 0.35 }; // 小时/秒（约70秒一整天）
 const sunDir = new THREE.Vector3();
 const skyCol = new THREE.Color();
 const fogCol = new THREE.Color();
@@ -6077,10 +6078,9 @@ const timer = new THREE.Timer();
 // ---------- Unity WebGL 高保真总览（底层画面）+ three.js 叠加层 ----------
 // 分工：Unity 只负责建筑/环境的画面；机器人、标签、拾取、透视仍在 three.js。
 // 相机以我们为准——Unity 没有读机位的接口，只能每帧把绝对值 SetCameraPose 下发。
-// 默认用 three.js 渲染我们自己的精模（美术调好的暗色城市 + 雾 + 暗角），观感明显好于
-// Unity 现版场景（白模城市 + 重雾 + 泛光，正午整屏发白、夜里偏暗）。
-// 需要高保真底图时点设置里的「进入高保真」，或直接用 ?unity 启动即进。
-const UNITY_AUTO = new URLSearchParams(location.search).has('unity');
+// 默认用 Unity 高保真底图（2026-11-28 第三版场景）：建筑/环境由 Unity 渲染，
+// 机器人、标签、拾取、透视仍在 three.js 叠加层。?gl 可回退到纯 three.js 精模。
+const UNITY_AUTO = !new URLSearchParams(location.search).has('gl');
 const UNITY_FOV = 60; // Unity 主相机垂直视野
 const UNITY_BUILD = '/digital-twin/webgl/SmartHospital/Build/';
 const UNITY_ROOT = '/digital-twin/webgl/SmartHospital/';
