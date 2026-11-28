@@ -278,7 +278,7 @@
     </div>
     <div class="panel-row">
       <span class="lb">高保真曝光</span>
-      <span class="panel-slider"><input type="range" id="unity-ev" min="-100" max="200" value="75" autocomplete="off"><span class="pv" id="unity-ev-val">+0.75</span></span>
+      <span class="panel-slider"><input type="range" id="unity-ev" min="-100" max="200" value="25" autocomplete="off"><span class="pv" id="unity-ev-val">+0.75</span></span>
     </div>
     <div class="panel-row">
       <span class="lb">建筑透明度</span>
@@ -6189,10 +6189,10 @@ function unityHover(name) {
 }
 
 // 后期曝光：Unity 场景默认 0.5 EV，实测偏灰，这里默认 +0.75 EV，可在设置里微调
-const UNITY_EV_DEFAULT = 0.75;
+const UNITY_EV_DEFAULT = 0.25;
 function pushUnityExposure(force) {
   if (!UNITY.on || !UNITY.ready || !UNITY.instance) return;
-  const ev = +(localStorage.getItem('dt.unity.ev') ?? UNITY_EV_DEFAULT);
+  const ev = +(localStorage.getItem('dt.unity.ev.v2') ?? UNITY_EV_DEFAULT);
   if (!force && UNITY.lastEv === ev) return;
   UNITY.lastEv = ev;
   try { UNITY.instance.SendMessage('Main Camera', 'SetPostExposure', ev); } catch (e) { /* 实例销毁中 */ }
@@ -6201,7 +6201,7 @@ function pushUnityExposure(force) {
 const evSlider = $('unity-ev'), evVal = $('unity-ev-val');
 function syncEvUI() {
   if (!evSlider) return;
-  const ev = +(localStorage.getItem('dt.unity.ev') ?? UNITY_EV_DEFAULT);
+  const ev = +(localStorage.getItem('dt.unity.ev.v2') ?? UNITY_EV_DEFAULT);
   evSlider.value = String(Math.round(ev * 100));
   evVal.textContent = (ev >= 0 ? '+' : '') + ev.toFixed(2);
 }
@@ -6209,7 +6209,7 @@ if (evSlider) {
   evSlider.oninput = () => {
     const ev = +evSlider.value / 100;
     evVal.textContent = (ev >= 0 ? '+' : '') + ev.toFixed(2);
-    localStorage.setItem('dt.unity.ev', String(ev));
+    localStorage.setItem('dt.unity.ev.v2', String(ev));
     pushUnityExposure(true);
   };
   syncEvUI();
@@ -6219,7 +6219,7 @@ if (evSlider) {
 // 否则后加载的 glb 会直接盖在 Unity 画面上（看起来就像"没换成 Unity"）。
 let occluderScanAt = 0, occluderScans = 0;
 function refreshUnityOccluders() {
-  if (!UNITY.on) return;
+  if (!UNITY_ACTIVE) return;
   const seen = new Set();
   for (const [m] of UNITY.occluder) seen.add(m.uuid);
   realGroup.traverse((o) => {
@@ -6307,6 +6307,9 @@ async function enterUnity() {
   layer.style.display = 'block';
   document.getElementById('unity-vignette').style.display = 'block';
   UNITY.on = true;
+  // 退出再进入时遮挡代理是空的：不重新扫一遍的话自有楼栋会直接盖在 Unity 画面上
+  occluderScans = 0;
+  refreshUnityOccluders();
   if (!UNITY.ready) {
     prog.classList.add('show');
     setUnityProgress(0);
