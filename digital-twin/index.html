@@ -228,9 +228,28 @@
   }
 }
 </script>
+<style>
+  #unity-layer { position: fixed; inset: 0; z-index: 0; display: none; background: #05080e; }
+  #unity-layer canvas { width: 100% !important; height: 100% !important; display: block; pointer-events: none; }
+  #app { z-index: 1; }
+  #unity-progress { position: fixed; inset: 0; z-index: 120; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: rgba(4,8,14,.92); color: #cfe0f2; font-size: 14px; letter-spacing: 1px; }
+  #unity-progress.show { display: flex; }
+  #unity-progress .up-title { font-size: 18px; font-weight: 700; color: #fff; }
+  #unity-progress .up-bar { width: 320px; height: 4px; border-radius: 2px; background: rgba(127,212,255,.18); overflow: hidden; }
+  #unity-progress .up-bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg,#2e9fba,#7fd4ff); transition: width .2s; }
+  #unity-progress .up-note { font-size: 12px; color: #7f9bb5; }
+  #unity-progress button { margin-top: 6px; padding: 6px 22px; border-radius: 16px; border: 1px solid rgba(0,229,255,.35); background: rgba(20,30,40,.85); color: #cfe0f2; cursor: pointer; letter-spacing: 2px; }
+</style>
 </head>
 <body>
 <div id="app"></div>
+<div id="unity-layer"><canvas id="unity-canvas"></canvas></div>
+<div id="unity-progress">
+  <div class="up-title">正在加载高保真场景</div>
+  <div class="up-bar"><i id="unity-bar"></i></div>
+  <div class="up-note"><span id="unity-pct">0%</span> · 首次约 150 MB，之后走缓存</div>
+  <button id="unity-cancel">取消</button>
+</div>
 <div id="panel">
   <div class="panel-box">
     <button id="panel-close" title="关闭设置"></button>
@@ -248,6 +267,10 @@
     <div class="panel-row">
       <span class="lb">显示建筑标记</span>
       <span class="seg"><button data-k="tg-poi" data-v="1" class="on">显示</button><button data-k="tg-poi" data-v="0">关闭</button></span>
+    </div>
+    <div class="panel-row">
+      <span class="lb">高保真总览</span>
+      <span class="seg"><button id="unity-btn">进入高保真</button></span>
     </div>
     <div class="panel-row">
       <span class="lb">建筑透明度</span>
@@ -432,7 +455,7 @@ const W = 5898 / 10.5, H = 3035 / 10.5;              // 场地尺寸(米) 561.7 
 
 // ---------- 场景 ----------
 const app = document.getElementById('app');
-const renderer = new THREE.WebGLRenderer({ antialias: true });
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
 renderer.setSize(window.innerWidth, window.innerHeight);
 app.appendChild(renderer.domElement);
@@ -870,6 +893,13 @@ function setWeather(mode) {
   document.querySelectorAll('.weatherbox button').forEach((b) => b.classList.toggle('on', b.dataset.w === mode));
 }
 function updateSkyFog() {
+  // Unity 模式下背景交给底层渲染器，这里不能再去写 scene.background（已置 null）
+  if (UNITY.on) {
+    scene.fog.color.set(0x000000);
+    scene.fog.near = 9000;
+    scene.fog.far = 20000;
+    return;
+  }
   if (focusState.active) {
     scene.background.set(0x050b14);
     scene.fog.color.set(0x050b14);
@@ -5250,13 +5280,14 @@ function makeFocusStage(bbox) {
 
 function enterDemo2Focus(bbox, state = demo2State) {
   if (focusState.active) return;
+  if (UNITY.on) document.getElementById('unity-layer').style.display = 'none';
   const groups = [
     mapGroup, surroundGroup, contextRoot, realGroup, groundGroup, vignettePlane,
     devicesGroup, liveGroup, skyDome, cloudGroup, sunDisc, sunHalo, rain, snow,
   ];
   const saved = {
     groups: groups.map((g) => [g, g.visible]),
-    bg: scene.background.clone(),
+    bg: scene.background ? scene.background.clone() : null, // Unity 模式下背景置空，交给底层渲染器
     fog: { color: scene.fog.color.clone(), near: scene.fog.near, far: scene.fog.far },
     exposure: renderer.toneMappingExposure,
     dpr: renderer.getPixelRatio(),
@@ -5269,7 +5300,8 @@ function enterDemo2Focus(bbox, state = demo2State) {
   focusState.active = true;
   focusState.center = bbox.getCenter(new THREE.Vector3());
   for (const [g] of saved.groups) g.visible = false;
-  scene.background.set(0x050b14);
+  if (scene.background) scene.background.set(0x050b14);
+  else scene.background = new THREE.Color(0x050b14);
   scene.fog.color.set(0x050b14);
   renderer.toneMappingExposure = 0.95;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -5297,6 +5329,7 @@ function exitDemo2Focus() {
   focusState.active = false;
   for (const [g, visible] of s.groups) g.visible = visible;
   if (s.bg) scene.background.copy(s.bg);
+  else scene.background = null;
   if (s.fog) {
     scene.fog.color.copy(s.fog.color);
     scene.fog.near = s.fog.near;
@@ -5318,6 +5351,7 @@ function exitDemo2Focus() {
     focusState.stage.parent?.remove(focusState.stage);
     focusState.stage = null;
   }
+  if (UNITY.on) document.getElementById('unity-layer').style.display = 'block';
   focusState.saved = null;
   focusState.center = null;
   CUT.anim = null;
@@ -5900,6 +5934,8 @@ window.__dt = {
   get BEACONS() { return BEACONS; },
   get holoMat() { return holoMat; },
   get camera() { return camera; },
+  get controls() { return controls; },
+  get UNITY() { return UNITY; },
   get flyTarget() { return flyTarget; },
   get renderer() { return renderer; },
   get scene() { return scene; },
@@ -6014,6 +6050,229 @@ function updateLabelLOD() {
   check(poiLabelGroup, { default: 950, road: 700, poi: 950 });
 }
 const timer = new THREE.Timer();
+
+// ---------- Unity WebGL 高保真总览（底层画面）+ three.js 叠加层 ----------
+// 分工：Unity 只负责建筑/环境的画面；机器人、标签、拾取、透视仍在 three.js。
+// 相机以我们为准——Unity 没有读机位的接口，只能每帧把绝对值 SetCameraPose 下发。
+const UNITY_BUILD = '/digital-twin/webgl/SmartHospital/Build/';
+const UNITY_ROOT = '/digital-twin/webgl/SmartHospital/';
+const UNITY = {
+  on: false, ready: false, loading: false, instance: null, pending: null,
+  lastPush: 0, occluder: [], hiddenChildren: null, saved: null,
+  // 我们的世界 → Unity 世界：先缩放再绕 Y 旋转，最后平移
+  calib: { s: 1, rotDeg: 0, x: 0, z: 0, y: 0 },
+};
+try {
+  const c = JSON.parse(localStorage.getItem('dt.unity.calib') || 'null');
+  if (c) Object.assign(UNITY.calib, c);
+} catch { /* 忽略损坏值 */ }
+
+function worldToUnity(x, z) {
+  const a = (UNITY.calib.rotDeg * Math.PI) / 180;
+  const dx = x * UNITY.calib.s, dz = z * UNITY.calib.s;
+  return [
+    UNITY.calib.x + dx * Math.cos(a) + dz * Math.sin(a),
+    UNITY.calib.z - dx * Math.sin(a) + dz * Math.cos(a),
+  ];
+}
+
+// 我们的相机 → Unity 的 {x,z,height,yaw,pitch}
+function unityPose() {
+  const cam = camera, t = controls.target;
+  const dx = t.x - cam.position.x, dy = t.y - cam.position.y, dz = t.z - cam.position.z;
+  const horiz = Math.hypot(dx, dz) || 1e-6;
+  const [ux, uz] = worldToUnity(cam.position.x, cam.position.z);
+  let yaw = (Math.atan2(dx, dz) * 180) / Math.PI + UNITY.calib.rotDeg;
+  yaw = ((yaw + 180) % 360 + 360) % 360 - 180; // 归一化到 (-180,180]
+  return {
+    x: +ux.toFixed(2),
+    z: +uz.toFixed(2),
+    height: +(cam.position.y * UNITY.calib.s + UNITY.calib.y).toFixed(2),
+    yaw: +yaw.toFixed(3),
+    pitch: +((Math.atan2(-dy, horiz) * 180) / Math.PI).toFixed(3),
+  };
+}
+
+function setUnityProgress(p) {
+  const bar = document.getElementById('unity-bar');
+  const pct = document.getElementById('unity-pct');
+  if (bar) bar.style.width = (p * 100).toFixed(0) + '%';
+  if (pct) pct.textContent = (p * 100).toFixed(0) + '%';
+}
+
+function ensureUnity() {
+  if (UNITY.instance) return Promise.resolve(UNITY.instance);
+  if (UNITY.pending) return UNITY.pending;
+  UNITY.pending = new Promise((resolve, reject) => {
+    const canvas = document.getElementById('unity-canvas');
+    const s = document.createElement('script');
+    s.src = UNITY_BUILD + 'SmartHospital.loader.js';
+    s.onload = async () => {
+      try {
+        const inst = await window.createUnityInstance(canvas, {
+          dataUrl: UNITY_BUILD + 'SmartHospital.data',
+          frameworkUrl: UNITY_BUILD + 'SmartHospital.framework.js',
+          codeUrl: UNITY_BUILD + 'SmartHospital.wasm',
+          streamingAssetsUrl: UNITY_ROOT + 'StreamingAssets',
+          companyName: 'DefaultCompany',
+          productName: 'SmartHospital',
+          productVersion: '0.1',
+        }, (p) => setUnityProgress(p));
+        UNITY.instance = inst;
+        UNITY.ready = true;
+        resolve(inst);
+      } catch (e) { reject(e); }
+    };
+    s.onerror = () => reject(new Error('Unity loader 加载失败'));
+    document.body.appendChild(s);
+  });
+  return UNITY.pending;
+}
+
+// 进入/退出 Unity 模式时的场景切换：隐藏自有世界层，只留建筑做深度遮挡 + 机器人层
+const UNITY_HIDE_GROUPS = () => [mapGroup, surroundGroup, contextRoot, groundGroup, vignettePlane,
+  devicesGroup, skyDome, cloudGroup, sunDisc, sunHalo, rain, snow].filter(Boolean);
+
+function unitySceneTake(on) {
+  if (on) {
+    if (UNITY.saved) return;
+    UNITY.saved = {
+      groups: UNITY_HIDE_GROUPS().map((g) => [g, g.visible]),
+      bg: scene.background,
+      shadow: renderer.shadowMap.enabled,
+      exposure: renderer.toneMappingExposure,
+    };
+    for (const [g] of UNITY.saved.groups) g.visible = false;
+    // 树木/地面/公园景观在 Unity 画面里已经有了，关掉省性能；楼栋保留当遮挡代理
+    UNITY.hiddenChildren = [];
+    for (const n of ['树木', '地面景观', '公园景观']) {
+      const o = scene.getObjectByName(n);
+      if (o) { UNITY.hiddenChildren.push([o, o.visible]); o.visible = false; }
+    }
+    realGroup.visible = true;
+    const seen = new Set();
+    realGroup.traverse((o) => {
+      if (!o.isMesh || !o.material) return;
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      for (const m of mats) {
+        if (seen.has(m.uuid)) continue;
+        seen.add(m.uuid);
+        UNITY.occluder.push([m, m.colorWrite]);
+        m.colorWrite = false; // 只写深度：机器人会被楼体挡住，但不画楼
+      }
+    });
+    liveGroup.visible = true;
+    scene.background = null;
+    renderer.setClearAlpha(0);
+    renderer.shadowMap.enabled = false;
+  } else {
+    if (!UNITY.saved) return;
+    for (const [m, cw] of UNITY.occluder) m.colorWrite = cw;
+    UNITY.occluder.length = 0;
+    for (const [o, v] of UNITY.hiddenChildren || []) o.visible = v;
+    UNITY.hiddenChildren = null;
+    for (const [g, v] of UNITY.saved.groups) g.visible = v;
+    scene.background = UNITY.saved.bg;
+    renderer.setClearAlpha(1);
+    renderer.shadowMap.enabled = UNITY.saved.shadow;
+    UNITY.saved = null;
+  }
+}
+
+async function enterUnity() {
+  if (UNITY.on) return;
+  const layer = document.getElementById('unity-layer');
+  const prog = document.getElementById('unity-progress');
+  unitySceneTake(true);
+  layer.style.display = 'block';
+  UNITY.on = true;
+  if (!UNITY.ready) {
+    prog.classList.add('show');
+    setUnityProgress(0);
+  }
+  try {
+    await ensureUnity();
+    prog.classList.remove('show');
+    pushUnityPose(true);
+    syncUnityButton();
+  } catch (e) {
+    console.warn('[Unity] 加载失败', e);
+    prog.classList.remove('show');
+    exitUnity();
+  }
+}
+
+function exitUnity() {
+  if (!UNITY.on) return;
+  UNITY.on = false;
+  document.getElementById('unity-layer').style.display = 'none';
+  document.getElementById('unity-progress').classList.remove('show');
+  unitySceneTake(false);
+  syncUnityButton();
+}
+
+function pushUnityPose(force) {
+  if (!UNITY.on || !UNITY.ready || !UNITY.instance) return;
+  const now = performance.now();
+  if (!force && now - UNITY.lastPush < 33) return;
+  UNITY.lastPush = now;
+  try {
+    UNITY.instance.SendMessage('Main Camera', 'SetCameraPose', JSON.stringify(unityPose()));
+  } catch (e) { /* 实例销毁中，忽略 */ }
+}
+
+// 每帧调用：把当前机位推给 Unity（33ms 节流）
+function pumpUnity() {
+  if (UNITY.on && UNITY.ready) pushUnityPose(false);
+}
+
+function syncUnityButton() {
+  const btn = document.getElementById('unity-btn');
+  if (!btn) return;
+  btn.textContent = UNITY.on ? '退出高保真' : '进入高保真';
+  btn.classList.toggle('on', UNITY.on);
+}
+
+document.getElementById('unity-btn')?.addEventListener('click', () => {
+  if (UNITY.on) exitUnity(); else enterUnity();
+  closePanel?.();
+});
+// 标定面板（?ucalib）：把我们的世界映射到 Unity 世界，拖动即时生效并存 localStorage
+if (new URLSearchParams(location.search).has('ucalib')) {
+  const box = document.createElement('div');
+  box.style.cssText = 'position:fixed;left:50%;bottom:64px;transform:translateX(-50%);z-index:130;background:rgba(8,16,26,.94);border:1px solid rgba(0,229,255,.3);border-radius:10px;padding:10px 14px;color:#cfe0f2;font:12px/1.8 Menlo,monospace;display:flex;gap:14px;align-items:center;flex-wrap:wrap';
+  const fields = [['s', '比例', 0.2, 2, 0.005], ['rotDeg', '旋转°', -180, 180, 0.1], ['x', 'X 偏移', -600, 600, 1], ['z', 'Z 偏移', -600, 600, 1], ['y', '高度偏移', -100, 100, 0.5]];
+  const inputs = {};
+  for (const [k, label, min, max, step] of fields) {
+    const wrap = document.createElement('label');
+    wrap.style.cssText = 'display:flex;gap:6px;align-items:center';
+    wrap.textContent = label + ' ';
+    const r = document.createElement('input');
+    r.type = 'range'; r.min = min; r.max = max; r.step = step; r.value = UNITY.calib[k];
+    r.style.width = '110px';
+    const v = document.createElement('span');
+    v.textContent = UNITY.calib[k];
+    r.oninput = () => {
+      UNITY.calib[k] = +r.value; v.textContent = r.value;
+      localStorage.setItem('dt.unity.calib', JSON.stringify(UNITY.calib));
+      pushUnityPose(true);
+    };
+    wrap.appendChild(r); wrap.appendChild(v);
+    box.appendChild(wrap);
+    inputs[k] = r;
+  }
+  const tip = document.createElement('span');
+  tip.style.cssText = 'color:#7f9bb5';
+  tip.textContent = '拖动后 Unity 立即跟随；数值存 localStorage';
+  box.appendChild(tip);
+  document.body.appendChild(box);
+}
+
+document.getElementById('unity-cancel')?.addEventListener('click', () => {
+  document.getElementById('unity-progress').classList.remove('show');
+  exitUnity();
+});
+
 function animate() {
   requestAnimationFrame(animate);
   timer.update();
@@ -6126,6 +6385,7 @@ function animate() {
   if (controls.target.y < MIN_VIEW_Y) controls.target.y = MIN_VIEW_Y;
   if (camera.position.y < MIN_VIEW_Y) camera.position.y = MIN_VIEW_Y;
   clampView();
+  pumpUnity();
   stepCut();
   updateLabelLOD();
   renderer.render(scene, camera);

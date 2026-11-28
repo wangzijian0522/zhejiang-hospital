@@ -19,6 +19,8 @@ const MIME = {
   '.png': 'image/png',
   '.gif': 'image/gif',
   '.glb': 'model/gltf-binary',
+  '.wasm': 'application/wasm',
+  '.data': 'application/octet-stream',
   '.gltf': 'model/gltf+json',
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
