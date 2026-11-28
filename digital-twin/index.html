@@ -1857,10 +1857,13 @@ document.addEventListener('visibilitychange', () => {
   lastActivityAt = performance.now();
   if (document.hidden && cruiseState.automatic) stopCruise(true);
 });
+// 标定模式（?ucalib）：自动巡航会把相机拉走，标定时必须关掉
+const CALIB_MODE = new URLSearchParams(location.search).has('ucalib');
 function checkCruiseIdle() {
   syncCruiseButtons();
   // 透视模式下不自动巡航：自动巡航会退出透视并接管相机，用户正在看某一层时非常突兀
   if (focusState.active) return;
+  if (CALIB_MODE) return;
   if (!document.hidden && !cruiseState.on && !flyTarget && !activePointers.size && performance.now() - lastActivityAt >= CRUISE_IDLE_MS) {
     startCruise(true);
   }
@@ -5935,6 +5938,8 @@ window.__dt = {
   get holoMat() { return holoMat; },
   get camera() { return camera; },
   get controls() { return controls; },
+  get cruise() { return cruiseState; },
+  stopCruise,
   get UNITY() { return UNITY; },
   get flyTarget() { return flyTarget; },
   get renderer() { return renderer; },
@@ -6060,7 +6065,9 @@ const UNITY = {
   on: false, ready: false, loading: false, instance: null, pending: null,
   lastPush: 0, occluder: [], hiddenChildren: null, saved: null,
   // 我们的世界 → Unity 世界：先缩放再绕 Y 旋转，最后平移
-  calib: { s: 1, rotDeg: 0, x: 0, z: 0, y: 0 },
+  // 初值由「文档初始机位 → 我们世界」反解得到，方向正确但还没精调；
+  // 精调用 ?ucalib 面板，或拿到地标坐标后直接算
+  calib: { s: 1, rotDeg: 14.09, x: 54.29, z: 7.08, y: 0 },
 };
 try {
   const c = JSON.parse(localStorage.getItem('dt.unity.calib') || 'null');
