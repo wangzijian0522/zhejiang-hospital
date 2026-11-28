@@ -1503,6 +1503,7 @@ function loadRealModel() {
     flyToPos(iv, it);
     controls.maxDistance = 1000; // 视角最多拉到 1km
     overviewCam = { pos: iv, look: it };
+    maybeAutoUnity(); // 先隐藏自有世界层再撤 loading，避免先看到一帧 glb
     hideLoader();
   }, (ev) => {
     if (ev.total) setLoaderPct((ev.loaded / ev.total) * 100);
@@ -6059,6 +6060,9 @@ const timer = new THREE.Timer();
 // ---------- Unity WebGL 高保真总览（底层画面）+ three.js 叠加层 ----------
 // 分工：Unity 只负责建筑/环境的画面；机器人、标签、拾取、透视仍在 three.js。
 // 相机以我们为准——Unity 没有读机位的接口，只能每帧把绝对值 SetCameraPose 下发。
+// 本地默认用 Unity 高保真打底：建筑/环境由 Unity 渲染，机器人、标签、拾取、透视仍在 three.js。
+// 需要对比纯 three.js 渲染时加 ?gl；Unity 包缺失或加载失败会自动回退到 three.js。
+const UNITY_AUTO = !new URLSearchParams(location.search).has('gl');
 const UNITY_BUILD = '/digital-twin/webgl/SmartHospital/Build/';
 const UNITY_ROOT = '/digital-twin/webgl/SmartHospital/';
 const UNITY = {
@@ -6140,6 +6144,27 @@ function ensureUnity() {
 const UNITY_HIDE_GROUPS = () => [mapGroup, surroundGroup, contextRoot, groundGroup, vignettePlane,
   devicesGroup, skyDome, cloudGroup, sunDisc, sunHalo, rain, snow].filter(Boolean);
 
+// 楼栋在 Unity 模式下只写深度：机器人/标签会被楼体挡住，但楼本身交给 Unity 画。
+// 景观/树是异步补进来的，进模式之后才挂到 realGroup，所以每帧兜底扫一遍，
+// 否则后加载的 glb 会直接盖在 Unity 画面上（看起来就像"没换成 Unity"）。
+let occluderScanAt = 0;
+function refreshUnityOccluders() {
+  if (!UNITY.on) return;
+  const seen = new Set();
+  for (const [m] of UNITY.occluder) seen.add(m.uuid);
+  realGroup.traverse((o) => {
+    if (!o.isMesh || !o.material) return;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    for (const m of mats) {
+      if (seen.has(m.uuid)) continue;
+      seen.add(m.uuid);
+      UNITY.occluder.push([m, m.colorWrite, m.depthWrite]);
+      m.colorWrite = false;
+      m.depthWrite = true; // 玻璃/贴片原本可能不写深度，不写就挡不住机器人
+    }
+  });
+}
+
 function unitySceneTake(on) {
   if (on) {
     if (UNITY.saved) return;
@@ -6157,24 +6182,14 @@ function unitySceneTake(on) {
       if (o) { UNITY.hiddenChildren.push([o, o.visible]); o.visible = false; }
     }
     realGroup.visible = true;
-    const seen = new Set();
-    realGroup.traverse((o) => {
-      if (!o.isMesh || !o.material) return;
-      const mats = Array.isArray(o.material) ? o.material : [o.material];
-      for (const m of mats) {
-        if (seen.has(m.uuid)) continue;
-        seen.add(m.uuid);
-        UNITY.occluder.push([m, m.colorWrite]);
-        m.colorWrite = false; // 只写深度：机器人会被楼体挡住，但不画楼
-      }
-    });
+    refreshUnityOccluders();
     liveGroup.visible = true;
     scene.background = null;
     renderer.setClearAlpha(0);
     renderer.shadowMap.enabled = false;
   } else {
     if (!UNITY.saved) return;
-    for (const [m, cw] of UNITY.occluder) m.colorWrite = cw;
+    for (const [m, cw, dw] of UNITY.occluder) { m.colorWrite = cw; m.depthWrite = dw; }
     UNITY.occluder.length = 0;
     for (const [o, v] of UNITY.hiddenChildren || []) o.visible = v;
     UNITY.hiddenChildren = null;
@@ -6203,9 +6218,14 @@ async function enterUnity() {
     pushUnityPose(true);
     syncUnityButton();
   } catch (e) {
-    console.warn('[Unity] 加载失败', e);
+    console.warn('[Unity] 加载失败，回退到 three.js 实时渲染', e);
     prog.classList.remove('show');
     exitUnity();
+    const t = document.createElement('div');
+    t.style.cssText = 'position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:35;background:rgba(80,20,20,.9);color:#ffd9d9;font-size:12px;padding:6px 16px;border-radius:14px;pointer-events:none';
+    t.textContent = '高保真场景加载失败，已回退实时渲染';
+    document.body.appendChild(t);
+    setTimeout(() => t.remove(), 4500);
   }
 }
 
@@ -6230,7 +6250,24 @@ function pushUnityPose(force) {
 
 // 每帧调用：把当前机位推给 Unity（33ms 节流）
 function pumpUnity() {
-  if (UNITY.on && UNITY.ready) pushUnityPose(false);
+  if (!UNITY.on) return;
+  // 每秒兜底扫一次，接住异步补进来的景观/树
+  const now = performance.now();
+  if (now - occluderScanAt > 1000) { occluderScanAt = now; refreshUnityOccluders(); }
+  if (UNITY.ready) pushUnityPose(false);
+}
+
+// 首屏加载完就直接进 Unity，避免先闪一帧 three.js 场景。
+// Unity 包 153 MB 不进 git，别人 clone 下来没有包时直接跳过，不弹错误。
+function maybeAutoUnity() {
+  if (!UNITY_AUTO || UNITY.on) return;
+  fetch(UNITY_BUILD + 'SmartHospital.data', { method: 'HEAD' })
+    .then((r) => {
+      if (!r.ok || UNITY.on) { if (!r.ok) console.warn('[Unity] 高保真包缺失，使用 three.js 实时渲染'); return; }
+      enterUnity();
+      syncUnityButton();
+    })
+    .catch(() => {});
 }
 
 function syncUnityButton() {
