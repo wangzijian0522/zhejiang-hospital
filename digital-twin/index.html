@@ -6077,9 +6077,10 @@ const timer = new THREE.Timer();
 // ---------- Unity WebGL 高保真总览（底层画面）+ three.js 叠加层 ----------
 // 分工：Unity 只负责建筑/环境的画面；机器人、标签、拾取、透视仍在 three.js。
 // 相机以我们为准——Unity 没有读机位的接口，只能每帧把绝对值 SetCameraPose 下发。
-// 本地默认用 Unity 高保真打底：建筑/环境由 Unity 渲染，机器人、标签、拾取、透视仍在 three.js。
-// 需要对比纯 three.js 渲染时加 ?gl；Unity 包缺失或加载失败会自动回退到 three.js。
-const UNITY_AUTO = !new URLSearchParams(location.search).has('gl');
+// 默认用 three.js 渲染我们自己的精模（美术调好的暗色城市 + 雾 + 暗角），观感明显好于
+// Unity 现版场景（白模城市 + 重雾 + 泛光，正午整屏发白、夜里偏暗）。
+// 需要高保真底图时点设置里的「进入高保真」，或直接用 ?unity 启动即进。
+const UNITY_AUTO = new URLSearchParams(location.search).has('unity');
 const UNITY_FOV = 60; // Unity 主相机垂直视野
 const UNITY_BUILD = '/digital-twin/webgl/SmartHospital/Build/';
 const UNITY_ROOT = '/digital-twin/webgl/SmartHospital/';
@@ -6151,9 +6152,9 @@ function ensureUnity() {
           companyName: 'DefaultCompany',
           productName: 'SmartHospital',
           productVersion: '0.1',
-          // 底图按 CSS 像素渲染：Retina 上 Unity 默认按 2x 画（2560x1426），
-          // 填充率翻 4 倍是这版卡顿的主因；画面本来就是垫在叠加层下面的背景，1x 足够
-          devicePixelRatio: 1,
+          // Retina 上必须按物理像素画，否则 1x 缓冲被浏览器放大 = 整屏发糊（"失真"的来源）。
+          // 性能不够时用「画质」档位降：中 0.85 / 低 0.7，走的是 CSS 盒子缩放，不改这里。
+          devicePixelRatio: Math.min(window.devicePixelRatio || 1, 2),
         }, (p) => setUnityProgress(p));
         UNITY.instance = inst;
         UNITY.ready = true;
