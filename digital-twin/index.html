@@ -967,6 +967,14 @@ function setWeather(mode) {
 function updateSkyFog() {
   // Unity 模式下背景交给底层渲染器，这里不能再去写 scene.background（已置 null）
   if (UNITY.on) {
+    if (xrayAll) {
+      // 全局透视：暗场 + 收雾，楼体半透明时才看得清里面的机器人和轨迹
+      if (scene.background) scene.background.set(0x050b14);
+      scene.fog.color.set(0x050b14);
+      scene.fog.near = 120;
+      scene.fog.far = 1100;
+      return;
+    }
     scene.fog.color.set(0x000000);
     scene.fog.near = 9000;
     scene.fog.far = 20000;
@@ -2342,8 +2350,49 @@ function syncOpacity() {
   bldFade.on = on;
   syncRobotXray();
 }
-$('bld-opacity').addEventListener('input', syncOpacity);
+// 全局透视（Unity 打底时）：Unity 的楼是不透明的，看不到楼内。
+// 打开时临时切回自有精模渲染，楼栋统一半透明 + 机器人/轨迹按 X 光画序画在最上层。
+let xrayAll = false, xraySimWasOn = false, xrayCitySaved = null;
+const XRAY_OPACITY = 32; // 32% 才真的能看穿楼体；70% 只能算"半透明"
+function setXrayAll(on) {
+  if (!UNITY.on || on === xrayAll) return;
+  xrayAll = on;
+  const layer = document.getElementById('unity-layer');
+  const vig = document.getElementById('unity-vignette');
+  const simBox = $('tg-sim');
+  if (on) {
+    unitySceneTake(false);          // 恢复自有世界（楼栋重新写颜色、天空/雾回来）
+    // 周边城市白模太亮会糊住画面，透视时先收起来，只留院区
+    xrayCitySaved = [[surroundGroup, surroundGroup?.visible], [mapGroup, mapGroup?.visible]];
+    for (const [g] of xrayCitySaved) if (g) g.visible = false;
+    layer.style.display = 'none';
+    vig.style.display = 'none';
+    // 没有真机在线时，楼里的机器人和轨迹就靠 2/6 号楼的模拟机器人，透视时自动打开
+    xraySimWasOn = simBox.checked;
+    if (!simBox.checked) { simBox.checked = true; simBox.dispatchEvent(new Event('change')); }
+    $('bld-opacity').value = XRAY_OPACITY;
+  } else {
+    for (const [g, v] of xrayCitySaved || []) if (g) g.visible = v;
+    xrayCitySaved = null;
+    if (!xraySimWasOn && simBox.checked) { simBox.checked = false; simBox.dispatchEvent(new Event('change')); }
+    $('bld-opacity').value = 100;
+    unitySceneTake(true);           // 回到 Unity 打底
+    layer.style.display = 'block';
+    vig.style.display = 'block';
+  }
+  syncOpacity();                    // 楼栋半透明 + 真机 X 光 + 2/6号楼模拟机器人
+  if (on) refreshLiveMarkers();
+  else { UNITY.lastPoseKey = null; pushUnityPose(true); }
+  $('xray-top-btn').setAttribute('aria-pressed', String(on));
+}
+
+$('bld-opacity').addEventListener('input', () => {
+  // Unity 模式下拖这个滑杆等于开关全局透视
+  if (UNITY.on && (+$('bld-opacity').value < 100) !== xrayAll) setXrayAll(+$('bld-opacity').value < 100);
+  syncOpacity();
+});
 $('xray-top-btn').addEventListener('click', () => {
+  if (UNITY.on) { setXrayAll(!xrayAll); return; }
   $('bld-opacity').value = +$('bld-opacity').value === 70 ? 100 : 70;
   syncOpacity();
 });
@@ -6180,7 +6229,7 @@ function pushTrail(r) {
 const pickRay = new THREE.Raycaster();
 const pickNdc = new THREE.Vector2();
 function pickBuildingAt(clientX, clientY) {
-  if (!realLoaded || !realGroup.visible || focusState.active) return null;
+  if (!realLoaded || !realGroup.visible || focusState.active || xrayAll) return null;
   const targets = ['2号楼', '6号楼'].map((n) => realBuildings.get(n)).filter((g) => g && g.visible);
   if (!targets.length) return null;
   pickNdc.set((clientX / window.innerWidth) * 2 - 1, -(clientY / window.innerHeight) * 2 + 1);
@@ -6929,6 +6978,7 @@ async function enterUnity() {
 
 function exitUnity() {
   if (!UNITY.on) return;
+  if (xrayAll) { xrayAll = false; $('bld-opacity').value = 100; syncOpacity(); }
   UNITY.on = false;
   document.getElementById('unity-layer').style.display = 'none';
   document.getElementById('unity-vignette').style.display = 'none';
@@ -6995,6 +7045,7 @@ function pushUnityWeather(force) {
 // 每帧调用：把当前机位推给 Unity（33ms 节流）
 function pumpUnity() {
   if (!UNITY.on) return;
+  if (xrayAll) return; // 全局透视时 Unity 层是隐藏的，不用再喂机位
   // 每秒兜底扫一次，接住异步补进来的景观/树
   const now = performance.now();
   // 前 90 秒盯着异步补进来的景观/树；之后场景稳定就不再每秒全树遍历
