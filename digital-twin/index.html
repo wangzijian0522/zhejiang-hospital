@@ -5646,7 +5646,7 @@ pickCanvas.addEventListener('pointerup', (e) => {
   clickMark = null;
   if (!m || m.id !== e.pointerId) return;
   if (Math.hypot(e.clientX - m.x, e.clientY - m.y) > 6) return;
-  if (performance.now() - m.t > 500) return;
+  if (performance.now() - m.t > 1000) return; // 帧率低时 pointerup 会晚到，别把点击吞掉
   handleCanvasClick(e.clientX, e.clientY);
 });
 pickCanvas.addEventListener('pointercancel', () => { clickMark = null; });
@@ -6063,28 +6063,30 @@ const timer = new THREE.Timer();
 // 本地默认用 Unity 高保真打底：建筑/环境由 Unity 渲染，机器人、标签、拾取、透视仍在 three.js。
 // 需要对比纯 three.js 渲染时加 ?gl；Unity 包缺失或加载失败会自动回退到 three.js。
 const UNITY_AUTO = !new URLSearchParams(location.search).has('gl');
+const UNITY_FOV = 60; // Unity 主相机垂直视野
 const UNITY_BUILD = '/digital-twin/webgl/SmartHospital/Build/';
 const UNITY_ROOT = '/digital-twin/webgl/SmartHospital/';
 const UNITY = {
   on: false, ready: false, loading: false, instance: null, pending: null,
   lastPush: 0, occluder: [], hiddenChildren: null, saved: null,
-  // 我们的世界 → Unity 世界：先缩放再绕 Y 旋转，最后平移
-  // 初值由「文档初始机位 → 我们世界」反解得到，方向正确但还没精调；
-  // 精调用 ?ucalib 面板，或拿到地标坐标后直接算
-  calib: { s: 1, rotDeg: 14.09, x: 54.29, z: 7.08, y: 0 },
+  // 我们的世界 → Unity 世界：先绕 Y 旋转 + 缩放，再平移；两侧 Z 轴相反（是镜像，不是纯旋转），
+  // 所以变换写成 ux = tx + s(cos·x + sin·z)、uz = tz + s(sin·x − cos·z)。
+  // 数值由新文档里 12 栋楼的 Unity 世界坐标和我们模型里同名楼栋的包围盒中心最小二乘解出：
+  // 10 栋楼残差 ≤1.15 m，比例 0.99893（1:1），高度差 +0.11 m。
+  // 用文档初始机位验证：反解回我们世界 (-18.0, 106.5, 168.0)，朝向 yaw 158.7°，
+  // 正向变换回去正好等于文档的 {x:76.3, z:194.7, h:106.5, yaw:-172.678}，闭合。
+  calib: { s: 0.99893, rotDeg: -166.0052, x: 99.4372, z: 28.4734, y: 0.11 },
+  lastTimePush: 0, lastHour: -1, lastWeather: null,
 };
 try {
-  const c = JSON.parse(localStorage.getItem('dt.unity.calib') || 'null');
+  const c = JSON.parse(localStorage.getItem('dt.unity.calib.v2') || 'null');
   if (c) Object.assign(UNITY.calib, c);
 } catch { /* 忽略损坏值 */ }
 
 function worldToUnity(x, z) {
-  const a = (UNITY.calib.rotDeg * Math.PI) / 180;
-  const dx = x * UNITY.calib.s, dz = z * UNITY.calib.s;
-  return [
-    UNITY.calib.x + dx * Math.cos(a) + dz * Math.sin(a),
-    UNITY.calib.z - dx * Math.sin(a) + dz * Math.cos(a),
-  ];
+  const a = (UNITY.calib.rotDeg * Math.PI) / 180, s = UNITY.calib.s;
+  const ca = Math.cos(a), sa = Math.sin(a);
+  return [UNITY.calib.x + s * (ca * x + sa * z), UNITY.calib.z + s * (sa * x - ca * z)];
 }
 
 // 我们的相机 → Unity 的 {x,z,height,yaw,pitch}
@@ -6093,7 +6095,11 @@ function unityPose() {
   const dx = t.x - cam.position.x, dy = t.y - cam.position.y, dz = t.z - cam.position.z;
   const horiz = Math.hypot(dx, dz) || 1e-6;
   const [ux, uz] = worldToUnity(cam.position.x, cam.position.z);
-  let yaw = (Math.atan2(dx, dz) * 180) / Math.PI + UNITY.calib.rotDeg;
+  // 朝向同样要过镜像+旋转，不能只加旋转角（Z 轴是反的，只加角会左右颠倒）
+  const a = (UNITY.calib.rotDeg * Math.PI) / 180;
+  const ca = Math.cos(a), sa = Math.sin(a);
+  const fx = ca * dx + sa * dz, fz = sa * dx - ca * dz;
+  let yaw = (Math.atan2(fx, fz) * 180) / Math.PI;
   yaw = ((yaw + 180) % 360 + 360) % 360 - 180; // 归一化到 (-180,180]
   return {
     x: +ux.toFixed(2),
@@ -6128,6 +6134,9 @@ function ensureUnity() {
           companyName: 'DefaultCompany',
           productName: 'SmartHospital',
           productVersion: '0.1',
+          // 底图按 CSS 像素渲染：Retina 上 Unity 默认按 2x 画（2560x1426），
+          // 填充率翻 4 倍是这版卡顿的主因；画面本来就是垫在叠加层下面的背景，1x 足够
+          devicePixelRatio: 1,
         }, (p) => setUnityProgress(p));
         UNITY.instance = inst;
         UNITY.ready = true;
@@ -6147,7 +6156,7 @@ const UNITY_HIDE_GROUPS = () => [mapGroup, surroundGroup, contextRoot, groundGro
 // 楼栋在 Unity 模式下只写深度：机器人/标签会被楼体挡住，但楼本身交给 Unity 画。
 // 景观/树是异步补进来的，进模式之后才挂到 realGroup，所以每帧兜底扫一遍，
 // 否则后加载的 glb 会直接盖在 Unity 画面上（看起来就像"没换成 Unity"）。
-let occluderScanAt = 0;
+let occluderScanAt = 0, occluderScans = 0;
 function refreshUnityOccluders() {
   if (!UNITY.on) return;
   const seen = new Set();
@@ -6173,7 +6182,12 @@ function unitySceneTake(on) {
       bg: scene.background,
       shadow: renderer.shadowMap.enabled,
       exposure: renderer.toneMappingExposure,
+      fov: camera.fov,
     };
+    // Unity 主相机是 60° 垂直视野（场景默认），我们这边是 50°。
+    // 视野不一致时同一栋楼在两层画面里大小不同，叠加永远对不上，必须对齐。
+    camera.fov = UNITY_FOV;
+    camera.updateProjectionMatrix();
     for (const [g] of UNITY.saved.groups) g.visible = false;
     // 树木/地面/公园景观在 Unity 画面里已经有了，关掉省性能；楼栋保留当遮挡代理
     UNITY.hiddenChildren = [];
@@ -6194,6 +6208,7 @@ function unitySceneTake(on) {
     for (const [o, v] of UNITY.hiddenChildren || []) o.visible = v;
     UNITY.hiddenChildren = null;
     for (const [g, v] of UNITY.saved.groups) g.visible = v;
+    if (camera.fov !== UNITY.saved.fov) { camera.fov = UNITY.saved.fov; camera.updateProjectionMatrix(); }
     scene.background = UNITY.saved.bg;
     renderer.setClearAlpha(1);
     renderer.shadowMap.enabled = UNITY.saved.shadow;
@@ -6215,7 +6230,10 @@ async function enterUnity() {
   try {
     await ensureUnity();
     prog.classList.remove('show');
+    initUnityCameraLimits();
     pushUnityPose(true);
+    pushUnityTime(true);
+    pushUnityWeather(true);
     syncUnityButton();
   } catch (e) {
     console.warn('[Unity] 加载失败，回退到 three.js 实时渲染', e);
@@ -6248,20 +6266,67 @@ function pushUnityPose(force) {
   } catch (e) { /* 实例销毁中，忽略 */ }
 }
 
+// Unity 的机位被 RangePoint01~04 围成的四边形和 maxHeight 钳制。
+// 默认范围只有院区大小（约 390x290），我们拉远到 1km 总览时 Unity 会被卡在边上、画面开始错位。
+// 所以进模式后按我们的可视半径重设范围，并放开高度上限——否则两张画面越拉远差得越多。
+function initUnityCameraLimits() {
+  if (!UNITY.ready || !UNITY.instance) return;
+  const R = 1000;                       // 我们的相机最远约 1km
+  const cx = 60, cz = 10;               // 院区中心（我们的世界）
+  const corners = [[cx - R, cz - R], [cx + R, cz - R], [cx + R, cz + R], [cx - R, cz + R]]
+    .map(([x, z]) => { const [ux, uz] = worldToUnity(x, z); return [Math.round(ux), 0, Math.round(uz)]; });
+  const [ccx, ccz] = worldToUnity(cx, cz);
+  try {
+    UNITY.instance.SendMessage('Main Camera', 'ConfigureRange', JSON.stringify({
+      point01: corners[0], point02: corners[1], point03: corners[2], point04: corners[3],
+      center: [Math.round(ccx), 0, Math.round(ccz)],
+    }));
+    UNITY.instance.SendMessage('Main Camera', 'ConfigureCamera', JSON.stringify({
+      maxHeight: 1400, minHeight: 2, minPitch: 1, maxPitch: 89,
+    }));
+  } catch (e) { /* 实例销毁中 */ }
+}
+
+// 昼 / 夜：uSkyPro 的 SetTimeOfDay 收十进制小时（0~24）或 'day'/'night'/'system'
+const UNITY_WEATHER = { sunny: 'clear', cloudy: 'cloudy', rain: 'rain', storm: 'rain', snow: 'snow', fog: 'cloud' };
+function pushUnityTime(force) {
+  if (!UNITY.on || !UNITY.ready || !UNITY.instance) return;
+  const now = performance.now();
+  if (!force && now - UNITY.lastTimePush < 400) return;
+  if (!force && Math.abs(timeState.hour - UNITY.lastHour) < 0.02) return;
+  UNITY.lastTimePush = now;
+  UNITY.lastHour = timeState.hour;
+  try { UNITY.instance.SendMessage('uSkyPro', 'SetTimeOfDay', timeState.hour.toFixed(3)); } catch (e) { /* 实例销毁中 */ }
+}
+
+function pushUnityWeather(force) {
+  if (!UNITY.on || !UNITY.ready || !UNITY.instance) return;
+  if (!force && UNITY.lastWeather === weatherState.mode) return;
+  UNITY.lastWeather = weatherState.mode;
+  try { UNITY.instance.SendMessage('WeatherController', 'SetWeather', UNITY_WEATHER[weatherState.mode] || 'clear'); } catch (e) { /* 实例销毁中 */ }
+}
+
 // 每帧调用：把当前机位推给 Unity（33ms 节流）
 function pumpUnity() {
   if (!UNITY.on) return;
   // 每秒兜底扫一次，接住异步补进来的景观/树
   const now = performance.now();
-  if (now - occluderScanAt > 1000) { occluderScanAt = now; refreshUnityOccluders(); }
-  if (UNITY.ready) pushUnityPose(false);
+  // 前 90 秒盯着异步补进来的景观/树；之后场景稳定就不再每秒全树遍历
+  if (occluderScans < 90 && now - occluderScanAt > 1000) {
+    occluderScanAt = now; occluderScans++; refreshUnityOccluders();
+  }
+  if (!UNITY.ready) return;
+  pushUnityPose(false);
+  pushUnityTime(false);   // 时间滑杆/播放时 Unity 跟着走
+  pushUnityWeather(false);
 }
 
 // 首屏加载完就直接进 Unity，避免先闪一帧 three.js 场景。
 // Unity 包 153 MB 不进 git，别人 clone 下来没有包时直接跳过，不弹错误。
 function maybeAutoUnity() {
   if (!UNITY_AUTO || UNITY.on) return;
-  fetch(UNITY_BUILD + 'SmartHospital.data', { method: 'HEAD' })
+  // 用 loader.js（16KB）探活：HEAD 大文件在部分环境会被浏览器 abort，探测本身反而误判
+  fetch(UNITY_BUILD + 'SmartHospital.loader.js', { method: 'GET', cache: 'force-cache' })
     .then((r) => {
       if (!r.ok || UNITY.on) { if (!r.ok) console.warn('[Unity] 高保真包缺失，使用 three.js 实时渲染'); return; }
       enterUnity();
@@ -6298,7 +6363,7 @@ if (new URLSearchParams(location.search).has('ucalib')) {
     v.textContent = UNITY.calib[k];
     r.oninput = () => {
       UNITY.calib[k] = +r.value; v.textContent = r.value;
-      localStorage.setItem('dt.unity.calib', JSON.stringify(UNITY.calib));
+      localStorage.setItem('dt.unity.calib.v2', JSON.stringify(UNITY.calib));
       pushUnityPose(true);
     };
     wrap.appendChild(r); wrap.appendChild(v);
