@@ -273,6 +273,9 @@
 <style>
   #unity-layer { position: fixed; inset: 0; z-index: 0; display: none; background: #05080e; }
   #unity-layer canvas { width: 100% !important; height: 100% !important; display: block; pointer-events: none; }
+  /* 高保真模式下 Unity 自带整城白模，四周太亮抢主体；用屏幕空间暗角把视线压回院区 */
+  #unity-vignette { position: fixed; inset: 0; z-index: 0; display: none; pointer-events: none;
+    background: radial-gradient(ellipse 78% 72% at 50% 46%, rgba(2,8,16,0) 42%, rgba(2,8,16,.30) 72%, rgba(2,8,16,.62) 100%); }
   #app { z-index: 1; }
   #unity-progress { position: fixed; inset: 0; z-index: 120; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: rgba(4,8,14,.92); color: #cfe0f2; font-size: 14px; letter-spacing: 1px; }
   #unity-progress.show { display: flex; }
@@ -286,6 +289,7 @@
 <body>
 <div id="app"></div>
 <div id="unity-layer"><canvas id="unity-canvas"></canvas></div>
+<div id="unity-vignette"></div>
 <div id="unity-progress">
   <div class="up-title">正在加载高保真场景</div>
   <div class="up-bar"><i id="unity-bar"></i></div>
@@ -315,6 +319,10 @@
       <span class="seg"><button id="unity-btn">进入高保真</button></span>
     </div>
     <div class="panel-row">
+      <span class="lb">高保真曝光</span>
+      <span class="panel-slider"><input type="range" id="unity-ev" min="-100" max="200" value="25" autocomplete="off"><span class="pv" id="unity-ev-val">+0.75</span></span>
+    </div>
+    <div class="panel-row">
       <span class="lb">建筑透明度</span>
       <span class="panel-slider"><input type="range" id="bld-opacity" min="10" max="100" value="100" autocomplete="off"><span class="pv" id="bld-opacity-val">100%</span></span>
     </div>
@@ -340,7 +348,7 @@
       <div class="qualitybox"><b>画质</b><select id="quality-select"><option value="auto">自动</option><option value="high">高</option><option value="medium">中</option><option value="low">低</option></select><span class="qnote">按帧率自动选择</span></div>
       <div class="timebox">
         <div class="row"><b>时间 / 太阳</b><span id="time-val">12:00</span><button id="time-play">▶ 播放</button><label style="display:flex;align-items:center;gap:3px;font-size:11px;cursor:pointer"><input type="checkbox" id="time-realtime"> 实时</label></div>
-        <input type="range" id="time-slider" min="0" max="24" step="0.05" value="12">
+        <input type="range" id="time-slider" min="0" max="24" step="0.05" value="17">
       </div>
       <div class="weatherbox">
         <b>天气</b>
@@ -833,7 +841,8 @@ function clampView() {
 }
 
 // ---------- 时间 / 太阳 ----------
-const timeState = { hour: 12, playing: false, speed: 0.35 }; // 默认 12:00，小时/秒（约70秒一整天）
+// 默认 17:00：Unity 场景正午太阳直射、白模城市和水面会整片过曝，17 点侧光层次最好
+const timeState = { hour: 17, playing: false, speed: 0.35 }; // 小时/秒（约70秒一整天）
 const sunDir = new THREE.Vector3();
 const skyCol = new THREE.Color();
 const fogCol = new THREE.Color();
@@ -1566,6 +1575,7 @@ function loadRealModel() {
     flyToPos(iv, it);
     controls.maxDistance = 1000; // 视角最多拉到 1km
     overviewCam = { pos: iv, look: it };
+    maybeAutoUnity(); // 先隐藏自有世界层再撤 loading，避免先看到一帧 glb
     hideLoader();
   }, (ev) => {
     if (ev.total) setLoaderPct((ev.loaded / ev.total) * 100);
@@ -1868,10 +1878,13 @@ document.addEventListener('visibilitychange', () => {
   lastActivityAt = performance.now();
   if (document.hidden && cruiseState.automatic) stopCruise(true);
 });
+// 标定模式（?ucalib）：自动巡航会把相机拉走，标定时必须关掉
+const CALIB_MODE = new URLSearchParams(location.search).has('ucalib');
 function checkCruiseIdle() {
   syncCruiseButtons();
   // 透视模式下不自动巡航：自动巡航会退出透视并接管相机，用户正在看某一层时非常突兀
   if (focusState.active) return;
+  if (CALIB_MODE) return;
   if (!document.hidden && !cruiseState.on && !flyTarget && !activePointers.size && performance.now() - lastActivityAt >= CRUISE_IDLE_MS) {
     startCruise(true);
   }
@@ -3790,6 +3803,9 @@ syncGreet();
 
 // ---------- 画质档位：自动按帧率，手动可切高/中/低 ----------
 const QUALITY = { mode: 'auto', value: 'high', done: false, started: false, frames: 0, t0: 0 };
+// Unity 高保真模式状态：画质初始化早于 UNITY 常量定义，这里单独用提前声明的开关
+let UNITY_ACTIVE = false;
+const UNITY_SCALE = { auto: 1, high: 1, medium: 0.85, low: 0.7 };
 function applyQuality(q) {
   QUALITY.value = q;
   // 城市为白膜：无贴图可切换；屋顶装饰/壳层细节已移除
@@ -3799,8 +3815,10 @@ function applyQuality(q) {
   if (aviationMat) aviationMat.size = q === 'high' ? 6 : 4.2;
   // 全屏 1080p@1.5x 填充率吃紧：high 档渲染分辨率压到 1.25，观感几乎无损
   const px = q === 'high' ? 1.25 : 1;
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, px));
+  // Unity 模式下叠加层只剩机器人/标签，保持 1x
+  renderer.setPixelRatio(UNITY_ACTIVE ? 1 : Math.min(window.devicePixelRatio || 1, px));
   renderer.setSize(window.innerWidth, window.innerHeight);
+  if (UNITY_ACTIVE) setUnityRenderScale(UNITY_SCALE[q] ?? 1);
   renderer.shadowMap.enabled = q !== 'low';
   renderer.shadowMap.needsUpdate = true;
   const size = q === 'high' ? 4096 : q === 'medium' ? 2048 : 512;
@@ -5618,7 +5636,7 @@ function makeFocusStage(bbox) {
 
 function enterDemo2Focus(bbox, state = demo2State) {
   if (focusState.active) return;
-  if (UNITY.on) document.getElementById('unity-layer').style.display = 'none';
+  if (UNITY.on) { document.getElementById('unity-layer').style.display = 'none'; unityHover(null); }
   const groups = [
     mapGroup, surroundGroup, contextRoot, realGroup, groundGroup, vignettePlane,
     devicesGroup, liveGroup, skyDome, cloudGroup, sunDisc, sunHalo, rain, snow,
@@ -5690,7 +5708,7 @@ function exitDemo2Focus() {
     focusState.stage.parent?.remove(focusState.stage);
     focusState.stage = null;
   }
-  if (UNITY.on) document.getElementById('unity-layer').style.display = 'block';
+  if (UNITY.on) { document.getElementById('unity-layer').style.display = 'block'; unityHover(null); }
   focusState.saved = null;
   focusState.center = null;
   CUT.anim = null;
@@ -6225,7 +6243,7 @@ pickCanvas.addEventListener('pointerup', (e) => {
   clickMark = null;
   if (!m || m.id !== e.pointerId) return;
   if (Math.hypot(e.clientX - m.x, e.clientY - m.y) > 6) return;
-  if (performance.now() - m.t > 500) return;
+  if (performance.now() - m.t > 1000) return; // 帧率低时 pointerup 会晚到，别把点击吞掉
   handleCanvasClick(e.clientX, e.clientY);
 });
 pickCanvas.addEventListener('pointercancel', () => { clickMark = null; });
@@ -6238,10 +6256,14 @@ pickCanvas.addEventListener('pointermove', (e) => {
   const state = demo2State.active ? demo2State : demo6State.active ? demo6State : null;
   if (state) pickCanvas.style.cursor = pickFloorAt(state, e.clientX, e.clientY) != null ? 'pointer' : '';
   else if (focusState.active) pickCanvas.style.cursor = '';
-  else pickCanvas.style.cursor = pickBuildingAt(e.clientX, e.clientY) ? 'pointer' : '';
+  else {
+    const hit = pickBuildingAt(e.clientX, e.clientY);
+    pickCanvas.style.cursor = hit ? 'pointer' : '';
+    if (UNITY.on) unityHover(hit);
+  }
 });
 // 指针移到面板/图表等覆盖层上时 canvas 收不到 pointermove，必须在这里清掉手型光标
-pickCanvas.addEventListener('pointerleave', () => { pickCanvas.style.cursor = ''; });
+pickCanvas.addEventListener('pointerleave', () => { pickCanvas.style.cursor = ''; unityHover(null); });
 
 // ---------- 楼层平面图侧栏（2D 平面 + 机器人点位，点击定位到 3D） ----------
 const fpState = {
@@ -6524,6 +6546,8 @@ window.__dt = {
   get holoMat() { return holoMat; },
   get camera() { return camera; },
   get controls() { return controls; },
+  get cruise() { return cruiseState; },
+  stopCruise,
   get UNITY() { return UNITY; },
   get flyTarget() { return flyTarget; },
   get renderer() { return renderer; },
@@ -6644,26 +6668,33 @@ const timer = new THREE.Timer();
 // ---------- Unity WebGL 高保真总览（底层画面）+ three.js 叠加层 ----------
 // 分工：Unity 只负责建筑/环境的画面；机器人、标签、拾取、透视仍在 three.js。
 // 相机以我们为准——Unity 没有读机位的接口，只能每帧把绝对值 SetCameraPose 下发。
+// 默认用 Unity 高保真底图（2026-11-28 第三版场景）：建筑/环境由 Unity 渲染，
+// 机器人、标签、拾取、透视仍在 three.js 叠加层。?gl 可回退到纯 three.js 精模。
+const UNITY_AUTO = !new URLSearchParams(location.search).has('gl');
+const UNITY_FOV = 60; // Unity 主相机垂直视野
 const UNITY_BUILD = '/digital-twin/webgl/SmartHospital/Build/';
 const UNITY_ROOT = '/digital-twin/webgl/SmartHospital/';
 const UNITY = {
   on: false, ready: false, loading: false, instance: null, pending: null,
   lastPush: 0, occluder: [], hiddenChildren: null, saved: null,
-  // 我们的世界 → Unity 世界：先缩放再绕 Y 旋转，最后平移
-  calib: { s: 1, rotDeg: 0, x: 0, z: 0, y: 0 },
+  // 我们的世界 → Unity 世界：先绕 Y 旋转 + 缩放，再平移；两侧 Z 轴相反（是镜像，不是纯旋转），
+  // 所以变换写成 ux = tx + s(cos·x + sin·z)、uz = tz + s(sin·x − cos·z)。
+  // 数值由新文档里 12 栋楼的 Unity 世界坐标和我们模型里同名楼栋的包围盒中心最小二乘解出：
+  // 10 栋楼残差 ≤1.15 m，比例 0.99893（1:1），高度差 +0.11 m。
+  // 用文档初始机位验证：反解回我们世界 (-18.0, 106.5, 168.0)，朝向 yaw 158.7°，
+  // 正向变换回去正好等于文档的 {x:76.3, z:194.7, h:106.5, yaw:-172.678}，闭合。
+  calib: { s: 0.99893, rotDeg: -166.0052, x: 99.4372, z: 28.4734, y: 0.11 },
+  lastTimePush: 0, lastHour: -1, lastWeather: null,
 };
 try {
-  const c = JSON.parse(localStorage.getItem('dt.unity.calib') || 'null');
+  const c = JSON.parse(localStorage.getItem('dt.unity.calib.v2') || 'null');
   if (c) Object.assign(UNITY.calib, c);
 } catch { /* 忽略损坏值 */ }
 
 function worldToUnity(x, z) {
-  const a = (UNITY.calib.rotDeg * Math.PI) / 180;
-  const dx = x * UNITY.calib.s, dz = z * UNITY.calib.s;
-  return [
-    UNITY.calib.x + dx * Math.cos(a) + dz * Math.sin(a),
-    UNITY.calib.z - dx * Math.sin(a) + dz * Math.cos(a),
-  ];
+  const a = (UNITY.calib.rotDeg * Math.PI) / 180, s = UNITY.calib.s;
+  const ca = Math.cos(a), sa = Math.sin(a);
+  return [UNITY.calib.x + s * (ca * x + sa * z), UNITY.calib.z + s * (sa * x - ca * z)];
 }
 
 // 我们的相机 → Unity 的 {x,z,height,yaw,pitch}
@@ -6672,7 +6703,11 @@ function unityPose() {
   const dx = t.x - cam.position.x, dy = t.y - cam.position.y, dz = t.z - cam.position.z;
   const horiz = Math.hypot(dx, dz) || 1e-6;
   const [ux, uz] = worldToUnity(cam.position.x, cam.position.z);
-  let yaw = (Math.atan2(dx, dz) * 180) / Math.PI + UNITY.calib.rotDeg;
+  // 朝向同样要过镜像+旋转，不能只加旋转角（Z 轴是反的，只加角会左右颠倒）
+  const a = (UNITY.calib.rotDeg * Math.PI) / 180;
+  const ca = Math.cos(a), sa = Math.sin(a);
+  const fx = ca * dx + sa * dz, fz = sa * dx - ca * dz;
+  let yaw = (Math.atan2(fx, fz) * 180) / Math.PI;
   yaw = ((yaw + 180) % 360 + 360) % 360 - 180; // 归一化到 (-180,180]
   return {
     x: +ux.toFixed(2),
@@ -6707,6 +6742,9 @@ function ensureUnity() {
           companyName: 'DefaultCompany',
           productName: 'SmartHospital',
           productVersion: '0.1',
+          // Retina 上必须按物理像素画，否则 1x 缓冲被浏览器放大 = 整屏发糊（"失真"的来源）。
+          // 性能不够时用「画质」档位降：中 0.85 / 低 0.7，走的是 CSS 盒子缩放，不改这里。
+          devicePixelRatio: Math.min(window.devicePixelRatio || 1, 2),
         }, (p) => setUnityProgress(p));
         UNITY.instance = inst;
         UNITY.ready = true;
@@ -6723,7 +6761,73 @@ function ensureUnity() {
 const UNITY_HIDE_GROUPS = () => [mapGroup, surroundGroup, contextRoot, groundGroup, vignettePlane,
   devicesGroup, skyDome, cloudGroup, sunDisc, sunHalo, rain, snow].filter(Boolean);
 
+// 总览里鼠标悬停楼栋 → 让 Unity 把那栋楼变半透明（选中的一定是当前楼栋，切走会还原）
+let unityHoverName = null;
+function unityHover(name) {
+  if (!UNITY.on || !UNITY.ready || !UNITY.instance) return;
+  if (name === unityHoverName) return;
+  unityHoverName = name;
+  try {
+    if (name) {
+      const id = (String(name).match(/^(\d+)号楼/) || [])[1];
+      if (!id) return;
+      UNITY.instance.SendMessage('Main Camera', 'SetBuildingOpacity', 0.35);
+      UNITY.instance.SendMessage('Main Camera', 'SelectBuilding', id);
+    } else {
+      UNITY.instance.SendMessage('Main Camera', 'ClearBuilding');
+    }
+  } catch (e) { /* 实例销毁中 */ }
+}
+
+// 后期曝光：Unity 场景默认 0.5 EV，实测偏灰，这里默认 +0.75 EV，可在设置里微调
+const UNITY_EV_DEFAULT = 0.25;
+function pushUnityExposure(force) {
+  if (!UNITY.on || !UNITY.ready || !UNITY.instance) return;
+  const ev = +(localStorage.getItem('dt.unity.ev.v2') ?? UNITY_EV_DEFAULT);
+  if (!force && UNITY.lastEv === ev) return;
+  UNITY.lastEv = ev;
+  try { UNITY.instance.SendMessage('Main Camera', 'SetPostExposure', ev); } catch (e) { /* 实例销毁中 */ }
+}
+
+const evSlider = $('unity-ev'), evVal = $('unity-ev-val');
+function syncEvUI() {
+  if (!evSlider) return;
+  const ev = +(localStorage.getItem('dt.unity.ev.v2') ?? UNITY_EV_DEFAULT);
+  evSlider.value = String(Math.round(ev * 100));
+  evVal.textContent = (ev >= 0 ? '+' : '') + ev.toFixed(2);
+}
+if (evSlider) {
+  evSlider.oninput = () => {
+    const ev = +evSlider.value / 100;
+    evVal.textContent = (ev >= 0 ? '+' : '') + ev.toFixed(2);
+    localStorage.setItem('dt.unity.ev.v2', String(ev));
+    pushUnityExposure(true);
+  };
+  syncEvUI();
+}
+// 楼栋在 Unity 模式下只写深度：机器人/标签会被楼体挡住，但楼本身交给 Unity 画。
+// 景观/树是异步补进来的，进模式之后才挂到 realGroup，所以每帧兜底扫一遍，
+// 否则后加载的 glb 会直接盖在 Unity 画面上（看起来就像"没换成 Unity"）。
+let occluderScanAt = 0, occluderScans = 0;
+function refreshUnityOccluders() {
+  if (!UNITY_ACTIVE) return;
+  const seen = new Set();
+  for (const [m] of UNITY.occluder) seen.add(m.uuid);
+  realGroup.traverse((o) => {
+    if (!o.isMesh || !o.material) return;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    for (const m of mats) {
+      if (seen.has(m.uuid)) continue;
+      seen.add(m.uuid);
+      UNITY.occluder.push([m, m.colorWrite, m.depthWrite]);
+      m.colorWrite = false;
+      m.depthWrite = true; // 玻璃/贴片原本可能不写深度，不写就挡不住机器人
+    }
+  });
+}
+
 function unitySceneTake(on) {
+  UNITY_ACTIVE = on;
   if (on) {
     if (UNITY.saved) return;
     UNITY.saved = {
@@ -6731,7 +6835,14 @@ function unitySceneTake(on) {
       bg: scene.background,
       shadow: renderer.shadowMap.enabled,
       exposure: renderer.toneMappingExposure,
+      fov: camera.fov,
+      pr: renderer.getPixelRatio(),
     };
+    if (UNITY.saved.pr !== 1) { renderer.setPixelRatio(1); }
+    // Unity 主相机是 60° 垂直视野（场景默认），我们这边是 50°。
+    // 视野不一致时同一栋楼在两层画面里大小不同，叠加永远对不上，必须对齐。
+    camera.fov = UNITY_FOV;
+    camera.updateProjectionMatrix();
     for (const [g] of UNITY.saved.groups) g.visible = false;
     // 树木/地面/公园景观在 Unity 画面里已经有了，关掉省性能；楼栋保留当遮挡代理
     UNITY.hiddenChildren = [];
@@ -6740,33 +6851,43 @@ function unitySceneTake(on) {
       if (o) { UNITY.hiddenChildren.push([o, o.visible]); o.visible = false; }
     }
     realGroup.visible = true;
-    const seen = new Set();
-    realGroup.traverse((o) => {
-      if (!o.isMesh || !o.material) return;
-      const mats = Array.isArray(o.material) ? o.material : [o.material];
-      for (const m of mats) {
-        if (seen.has(m.uuid)) continue;
-        seen.add(m.uuid);
-        UNITY.occluder.push([m, m.colorWrite]);
-        m.colorWrite = false; // 只写深度：机器人会被楼体挡住，但不画楼
-      }
-    });
+    refreshUnityOccluders();
     liveGroup.visible = true;
     scene.background = null;
     renderer.setClearAlpha(0);
     renderer.shadowMap.enabled = false;
   } else {
     if (!UNITY.saved) return;
-    for (const [m, cw] of UNITY.occluder) m.colorWrite = cw;
+    for (const [m, cw, dw] of UNITY.occluder) { m.colorWrite = cw; m.depthWrite = dw; }
     UNITY.occluder.length = 0;
     for (const [o, v] of UNITY.hiddenChildren || []) o.visible = v;
     UNITY.hiddenChildren = null;
     for (const [g, v] of UNITY.saved.groups) g.visible = v;
+    if (camera.fov !== UNITY.saved.fov) { camera.fov = UNITY.saved.fov; camera.updateProjectionMatrix(); }
+    if (UNITY.saved.pr && renderer.getPixelRatio() !== UNITY.saved.pr) renderer.setPixelRatio(UNITY.saved.pr);
     scene.background = UNITY.saved.bg;
     renderer.setClearAlpha(1);
     renderer.shadowMap.enabled = UNITY.saved.shadow;
     UNITY.saved = null;
   }
+}
+
+// 高保真渲染分辨率：Unity 的 WebGL 渲染跑在主线程，降分辨率是唯一有效的手柄。
+// 做法是把 canvas 的 CSS 盒子缩到 k，再 transform 拉回全屏——Unity 按 clientWidth 建后备缓冲。
+function setUnityRenderScale(k) {
+  const c = document.getElementById('unity-canvas');
+  if (!c) return;
+  if (!(k > 0) || k >= 0.999) {
+    for (const p of ['width', 'height', 'position', 'left', 'top', 'transform']) c.style.removeProperty(p);
+  } else {
+    c.style.setProperty('width', (k * 100) + '%', 'important');
+    c.style.setProperty('height', (k * 100) + '%', 'important');
+    c.style.setProperty('position', 'absolute', 'important');
+    c.style.setProperty('left', '50%', 'important');
+    c.style.setProperty('top', '50%', 'important');
+    c.style.setProperty('transform', `translate(-50%, -50%) scale(${(1 / k).toFixed(4)})`, 'important');
+  }
+  window.dispatchEvent(new Event('resize'));
 }
 
 async function enterUnity() {
@@ -6775,7 +6896,11 @@ async function enterUnity() {
   const prog = document.getElementById('unity-progress');
   unitySceneTake(true);
   layer.style.display = 'block';
+  document.getElementById('unity-vignette').style.display = 'block';
   UNITY.on = true;
+  // 退出再进入时遮挡代理是空的：不重新扫一遍的话自有楼栋会直接盖在 Unity 画面上
+  occluderScans = 0;
+  refreshUnityOccluders();
   if (!UNITY.ready) {
     prog.classList.add('show');
     setUnityProgress(0);
@@ -6783,12 +6908,22 @@ async function enterUnity() {
   try {
     await ensureUnity();
     prog.classList.remove('show');
+    initUnityCameraLimits();
+    setUnityRenderScale(UNITY_SCALE[QUALITY.value] ?? 1);
     pushUnityPose(true);
+    pushUnityTime(true);
+    pushUnityWeather(true);
+    pushUnityExposure(true);
     syncUnityButton();
   } catch (e) {
-    console.warn('[Unity] 加载失败', e);
+    console.warn('[Unity] 加载失败，回退到 three.js 实时渲染', e);
     prog.classList.remove('show');
     exitUnity();
+    const t = document.createElement('div');
+    t.style.cssText = 'position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:35;background:rgba(80,20,20,.9);color:#ffd9d9;font-size:12px;padding:6px 16px;border-radius:14px;pointer-events:none';
+    t.textContent = '高保真场景加载失败，已回退实时渲染';
+    document.body.appendChild(t);
+    setTimeout(() => t.remove(), 4500);
   }
 }
 
@@ -6796,6 +6931,7 @@ function exitUnity() {
   if (!UNITY.on) return;
   UNITY.on = false;
   document.getElementById('unity-layer').style.display = 'none';
+  document.getElementById('unity-vignette').style.display = 'none';
   document.getElementById('unity-progress').classList.remove('show');
   unitySceneTake(false);
   syncUnityButton();
@@ -6805,15 +6941,85 @@ function pushUnityPose(force) {
   if (!UNITY.on || !UNITY.ready || !UNITY.instance) return;
   const now = performance.now();
   if (!force && now - UNITY.lastPush < 33) return;
+  const pose = unityPose();
+  // 机位没变就不发：相机静止时原来每秒 30 条 SendMessage 全打在 Unity 主线程上
+  const key = pose.x + '|' + pose.z + '|' + pose.height + '|' + pose.yaw + '|' + pose.pitch;
+  if (!force && key === UNITY.lastPoseKey) return;
+  UNITY.lastPoseKey = key;
   UNITY.lastPush = now;
   try {
-    UNITY.instance.SendMessage('Main Camera', 'SetCameraPose', JSON.stringify(unityPose()));
+    UNITY.instance.SendMessage('Main Camera', 'SetCameraPose', JSON.stringify(pose));
   } catch (e) { /* 实例销毁中，忽略 */ }
+}
+
+// Unity 的机位被 RangePoint01~04 围成的四边形和 maxHeight 钳制。
+// 默认范围只有院区大小（约 390x290），我们拉远到 1km 总览时 Unity 会被卡在边上、画面开始错位。
+// 所以进模式后按我们的可视半径重设范围，并放开高度上限——否则两张画面越拉远差得越多。
+function initUnityCameraLimits() {
+  if (!UNITY.ready || !UNITY.instance) return;
+  const R = 1000;                       // 我们的相机最远约 1km
+  const cx = 60, cz = 10;               // 院区中心（我们的世界）
+  const corners = [[cx - R, cz - R], [cx + R, cz - R], [cx + R, cz + R], [cx - R, cz + R]]
+    .map(([x, z]) => { const [ux, uz] = worldToUnity(x, z); return [Math.round(ux), 0, Math.round(uz)]; });
+  const [ccx, ccz] = worldToUnity(cx, cz);
+  try {
+    UNITY.instance.SendMessage('Main Camera', 'ConfigureRange', JSON.stringify({
+      point01: corners[0], point02: corners[1], point03: corners[2], point04: corners[3],
+      center: [Math.round(ccx), 0, Math.round(ccz)],
+    }));
+    UNITY.instance.SendMessage('Main Camera', 'ConfigureCamera', JSON.stringify({
+      maxHeight: 1400, minHeight: 2, minPitch: 1, maxPitch: 89,
+    }));
+  } catch (e) { /* 实例销毁中 */ }
+}
+
+// 昼 / 夜：uSkyPro 的 SetTimeOfDay 收十进制小时（0~24）或 'day'/'night'/'system'
+const UNITY_WEATHER = { sunny: 'clear', cloudy: 'cloudy', rain: 'rain', storm: 'rain', snow: 'snow', fog: 'cloud' };
+function pushUnityTime(force) {
+  if (!UNITY.on || !UNITY.ready || !UNITY.instance) return;
+  const now = performance.now();
+  if (!force && now - UNITY.lastTimePush < 400) return;
+  if (!force && Math.abs(timeState.hour - UNITY.lastHour) < 0.02) return;
+  UNITY.lastTimePush = now;
+  UNITY.lastHour = timeState.hour;
+  try { UNITY.instance.SendMessage('uSkyPro', 'SetTimeOfDay', timeState.hour.toFixed(3)); } catch (e) { /* 实例销毁中 */ }
+}
+
+function pushUnityWeather(force) {
+  if (!UNITY.on || !UNITY.ready || !UNITY.instance) return;
+  if (!force && UNITY.lastWeather === weatherState.mode) return;
+  UNITY.lastWeather = weatherState.mode;
+  try { UNITY.instance.SendMessage('WeatherController', 'SetWeather', UNITY_WEATHER[weatherState.mode] || 'clear'); } catch (e) { /* 实例销毁中 */ }
 }
 
 // 每帧调用：把当前机位推给 Unity（33ms 节流）
 function pumpUnity() {
-  if (UNITY.on && UNITY.ready) pushUnityPose(false);
+  if (!UNITY.on) return;
+  // 每秒兜底扫一次，接住异步补进来的景观/树
+  const now = performance.now();
+  // 前 90 秒盯着异步补进来的景观/树；之后场景稳定就不再每秒全树遍历
+  if (occluderScans < 90 && now - occluderScanAt > 1000) {
+    occluderScanAt = now; occluderScans++; refreshUnityOccluders();
+  }
+  if (!UNITY.ready) return;
+  pushUnityPose(false);
+  pushUnityTime(false);   // 时间滑杆/播放时 Unity 跟着走
+  pushUnityWeather(false);
+  pushUnityExposure(false);
+}
+
+// 首屏加载完就直接进 Unity，避免先闪一帧 three.js 场景。
+// Unity 包 153 MB 不进 git，别人 clone 下来没有包时直接跳过，不弹错误。
+function maybeAutoUnity() {
+  if (!UNITY_AUTO || UNITY.on) return;
+  // 用 loader.js（16KB）探活：HEAD 大文件在部分环境会被浏览器 abort，探测本身反而误判
+  fetch(UNITY_BUILD + 'SmartHospital.loader.js', { method: 'GET', cache: 'force-cache' })
+    .then((r) => {
+      if (!r.ok || UNITY.on) { if (!r.ok) console.warn('[Unity] 高保真包缺失，使用 three.js 实时渲染'); return; }
+      enterUnity();
+      syncUnityButton();
+    })
+    .catch(() => {});
 }
 
 function syncUnityButton() {
@@ -6844,7 +7050,7 @@ if (new URLSearchParams(location.search).has('ucalib')) {
     v.textContent = UNITY.calib[k];
     r.oninput = () => {
       UNITY.calib[k] = +r.value; v.textContent = r.value;
-      localStorage.setItem('dt.unity.calib', JSON.stringify(UNITY.calib));
+      localStorage.setItem('dt.unity.calib.v2', JSON.stringify(UNITY.calib));
       pushUnityPose(true);
     };
     wrap.appendChild(r); wrap.appendChild(v);
