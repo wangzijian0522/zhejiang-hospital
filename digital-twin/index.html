@@ -16,11 +16,13 @@
   body.panel-open #panel { display: block; animation: panel-pop .26s ease; }
   @keyframes panel-pop { from { opacity: 0; transform: translate(-50%, -46%) scale(.97); } to { opacity: 1; transform: translate(-50%, -50%) scale(1); } }
   .panel-box { position: relative; background: url('/digital-twin/assets/ui/modal-bg.png?v=e3310c35') center/100% 100% no-repeat, linear-gradient(165deg, #06375b, #032a44 45%, #021d31); border: 1px solid rgba(2,183,255,.35); border-radius: 14px; padding: 20px 22px 16px; box-shadow: 0 12px 44px rgba(0,20,40,.65), inset 0 1px 0 rgba(127,212,255,.18); }
-  .panel-title { text-align: center; font-size: 16px; font-weight: 700; color: #9fe8ff; letter-spacing: 3px; margin: 0 0 14px; display: flex; align-items: center; justify-content: center; gap: 10px; }
+  .panel-title { text-align: center; font-size: 16px; font-weight: 700; color: #9fe8ff; letter-spacing: 3px; margin: 0 0 14px; display: flex; align-items: center; justify-content: center; gap: 10px; cursor: move; user-select: none; touch-action: none; }
+  /* 拖动过的窗口不再居中弹出动画，钉在用户拖到的位置 */
+  body.panel-open #panel.dragged { animation: none; }
   .panel-title::before, .panel-title::after { content: ''; width: 26px; height: 8px; background: linear-gradient(90deg, transparent, rgba(2,183,255,.55)); }
   .panel-title::after { background: linear-gradient(90deg, rgba(2,183,255,.55), transparent); }
-  #panel-close { position: absolute; top: 12px; right: 14px; width: 26px; height: 26px; border: none; background: url('/digital-twin/assets/ui/退出.png?v=f959bba3') center/contain no-repeat; opacity: .8; cursor: pointer; }
-  #panel-close:hover { opacity: 1; }
+  #panel-close { position: absolute; top: 12px; right: 14px; width: 26px; height: 26px; border: none; background: none; color: #9fd8f5; font-size: 20px; line-height: 26px; text-align: center; text-shadow: 0 0 8px rgba(77,208,255,.85); opacity: .85; cursor: pointer; font-family: inherit; }
+  #panel-close:hover { opacity: 1; color: #fff; }
   .panel-row { display: flex; align-items: center; justify-content: space-between; padding: 9px 2px; border-bottom: 1px dashed rgba(2,183,255,.16); }
   .panel-row:last-of-type { border-bottom: none; }
   .panel-row .lb { font-size: 13px; color: #dff3ff; letter-spacing: 1px; }
@@ -54,24 +56,44 @@
   .timebox button, .weatherbox button { font-size: 12px; border: 1px solid rgba(127,212,255,.35); background: rgba(127,212,255,.08); color: #a9c8e0; border-radius: 10px; padding: 2px 9px; cursor: pointer; }
   .weatherbox { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
   .weatherbox button.on { background: #02b7ff; color: #04202f; border-color: #02b7ff; font-weight: 600; }
-  .simbox { padding: 4px 0; }
-  .simbox button { width: 100%; font-size: 12px; border: 1px solid #2b7fd4; background: rgba(43,127,212,.8); color: #fff; border-radius: 8px; padding: 5px 0; cursor: pointer; margin-top: 6px; }
-  .simbox button:hover { background: #3a8fe6; }
-  .simbox button.on { background: #b4552f; border-color: #b4552f; }
-  .simhint { margin-top: 8px; font-size: 11px; line-height: 1.5; color: rgba(180, 214, 235, .75); }
 
-  /* ---------- 顶部标题栏（高保真设计切图「一级标题.png」整幅作背景，栏本身透明） ---------- */
-  #topbar { position: fixed; top: 0; left: 0; right: 0; height: 76px; z-index: 50; display: flex; align-items: center; padding: 0 24px; background: url('/digital-twin/assets/ui/一级标题.png?v=ebf65518') center / auto 100% no-repeat; }
-  .tb-weather { display: flex; align-items: center; gap: 6px; font-size: 14px; color: #fff; white-space: nowrap; text-shadow: 0 1px 4px rgba(0,20,50,.8); z-index: 1; margin-left: 205px; }
+  /* ---------- 顶部标题栏（设计切图「标题+Logo.png」整幅作背景，自带 logo，栏本身透明） ---------- */
+  /* 横幅按 1920px 设计稿绘制：小屏按视口等比例整体缩小（tb-inner），logo 与三按钮永不裁切 */
+  #topbar { position: fixed; top: 0; left: 0; right: 0; height: min(76px, calc(100vw * 76 / 1920)); z-index: 50; display: flex; align-items: center; padding: 0 24px; }
+  .tb-inner { position: absolute; top: 0; left: 50%; width: 1920px; height: 76px; transform: translateX(-50%); transform-origin: top center; background: url('/digital-twin/assets/ui/标题+Logo.png?v=31e7f866') center / 100% 100% no-repeat; }
+  /* 天气锚定横幅：跟在放大后的元杰 logo 右侧（横幅左缘 + 405px），小屏隐藏前不与 logo/按钮重叠 */
+  .tb-weather { position: absolute; left: calc(max(0px, (100% - 1920px) / 2) + 405px); top: 50%; transform: translateY(-50%); display: flex; align-items: center; gap: 6px; font-size: 14px; color: #fff; white-space: nowrap; text-shadow: 0 1px 4px rgba(0,20,50,.8); z-index: 1; }
   .tb-weather::before { content: '☀'; font-size: 16px; color: #ffd35c; text-shadow: 0 0 8px rgba(255,211,92,.85); }
-  /* 三个头部按钮：切图库现成图（实时告警/开始巡航/设置.png）直接作背景，
-     定位用 calc(50% + 偏移) 与背景横幅同样居中，任何屏宽都贴合 */
+  /* 点击元杰 logo 返回总览（新横幅自带 logo，占 24–287px） */
+  #logo-home-btn { position: absolute; left: 0; top: 0; width: 300px; height: 76px; border: none; background: none; cursor: pointer; z-index: 1; }
+  /* 三个头部按钮：统一「图标图片 + 渐变短文字」结构，底座用各自切图的下半波浪线 */
   .tb-img-btn { position: absolute; border: none; background: none; padding: 0; cursor: pointer; z-index: 1; background-repeat: no-repeat; background-size: 100% 100%; transform: scale(.88); transform-origin: 50% 50%; filter: brightness(1.32) drop-shadow(0 0 7px rgba(0,200,255,.75)); }
-  #alert-top-btn { left: calc(50% + 358px); top: 31px; width: 204px; height: 35px; background-image: url('/digital-twin/assets/ui/实时告警.png?v=ad9c2429'); }
-  #cruise-top-btn { left: calc(50% + 525px); top: 32px; width: 204px; height: 34px; background-image: url('/digital-twin/assets/ui/开始巡航.png?v=e1f3570b'); }
-  #settings-btn { left: calc(50% + 688px); top: 32px; width: 204px; height: 34px; background-image: url('/digital-twin/assets/ui/设置.png?v=dc677e1d'); }
+  #xray-top-btn, #cruise-top-btn, #settings-btn { display: flex; justify-content: center; align-items: flex-start; gap: 14px; color: #36d9ff; font-family: inherit; font-size: 18px; font-weight: 700; line-height: 22px; }
+  #xray-top-btn { left: 1318px; top: 31px; width: 106px; height: 35px; }
+  #cruise-top-btn { left: 1424px; top: 32px; width: 106px; height: 34px; }
+  #settings-btn { left: 1530px; top: 32px; width: 106px; height: 34px; }
+  /* 底座用切图原始宽度居中裁切：按钮收窄后波浪线不被横向压扁，相邻按钮底座正好相接 */
+  #xray-top-btn::before, #cruise-top-btn::before, #settings-btn::before { content: ''; position: absolute; inset: 0; background-position: center; background-repeat: no-repeat; background-size: 204px 100%; clip-path: inset(68% 0 0); }
+  #xray-top-btn::before { background-image: url('/digital-twin/assets/ui/实时告警.png?v=ad9c2429'); }
+  #cruise-top-btn::before { background-image: url('/digital-twin/assets/ui/开始巡航.png?v=e1f3570b'); }
+  #settings-btn::before { background-image: url('/digital-twin/assets/ui/设置.png?v=dc677e1d'); }
+  #xray-top-btn svg { position: relative; width: 20px; height: 20px; filter: drop-shadow(0 0 4px rgba(0,200,255,.7)); }
+  /* 巡航/设置的图标：从各自切图裁出图标区（radar/六边形），背景定位按裁切比例换算 */
+  .tb-ico { position: relative; display: inline-block; background-repeat: no-repeat; background-size: 185.5px 30.9px; filter: drop-shadow(0 0 4px rgba(0,200,255,.55)); }
+  .ico-cruise { width: 25.5px; height: 20px; margin-top: 1px; background-image: url('/digital-twin/assets/ui/开始巡航.png?v=e1f3570b'); background-position: -47.3px -0.9px; }
+  .ico-settings { width: 10.9px; height: 20px; margin-top: 1px; background-image: url('/digital-twin/assets/ui/设置.png?v=dc677e1d'); background-position: -62.7px -0.9px; }
+  /* 文字单色（不渐变），与图标同色，辉光交给 .tb-img-btn 的 drop-shadow；首个按钮（透视）恢复自上而下渐变 */
+  #xray-top-btn span, #cruise-top-btn span, #settings-btn span { position: relative; }
+  #xray-top-btn span { background: linear-gradient(180deg, #05c0ff 8%, #1aa2fe 60%, #2491fe); -webkit-background-clip: text; background-clip: text; color: transparent; }
   #cruise-top-btn:disabled { opacity: .55; cursor: wait; }
+  /* 右上角日期时间：两行右对齐，块中心对齐按钮行中心，紧靠按钮组右侧 */
+  .tb-datetime { position: absolute; right: 70px; top: 48.5px; transform: translateY(-50%); z-index: 1; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; white-space: nowrap; filter: brightness(1.32) drop-shadow(0 0 7px rgba(0,200,255,.75)); }
+  .tb-datetime #rt-date { font-size: 18px; color: #36d9ff; font-weight: 700; letter-spacing: 1px; }
+  .tb-datetime #rt-clock { font-size: 18px; color: #36d9ff; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: 1px; }
   @media (max-width: 1100px) { .tb-weather { display: none; } }
+
+  /* 前景吉祥物：固定屏幕位置（左下角路面前景），模型拖动/缩放时它原地不动 */
+  #greet-apng { position: fixed; left: max(19%, 330px); bottom: 0; height: 20.8vh; width: auto; z-index: 36; pointer-events: none; user-select: none; }
 
   /* ---------- 左右指标栏（蓝湖设计稿样式） ---------- */
   .charts-col { position: fixed; top: 88px; width: min(350px, 20.8vw); height: calc(100vh - 100px); overflow: hidden; z-index: 40; display: flex; flex-direction: column; gap: 12px; transition: transform .4s cubic-bezier(.22,.9,.3,1); }
@@ -168,16 +190,21 @@
   #task-record-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding-right: 3px; scrollbar-width: thin; scrollbar-color: rgba(2,183,255,.3) transparent; }
   #task-record-list::-webkit-scrollbar { width: 4px; }
   #task-record-list::-webkit-scrollbar-thumb { background: rgba(2,183,255,.3); border-radius: 2px; }
-  .tk-item { display: flex; align-items: center; gap: 8px; border-bottom: 1px dashed rgba(2,183,255,.14); padding: 6px 2px; font-size: 12px; }
+  .tk-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; border-bottom: 1px dashed rgba(2,183,255,.14); padding: 7px 2px; }
   .tk-item:last-child { border-bottom: none; }
-  .tk-item .ty { color: #e8f4ff; font-weight: 600; flex-shrink: 0; }
-  .tk-item .id { color: var(--sub); font-size: 10.5px; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
-  .tk-item .st { font-size: 10px; padding: 1px 8px; border-radius: 8px; white-space: nowrap; flex-shrink: 0; display: flex; align-items: center; gap: 4px; }
-  .tk-item .st::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: currentColor; box-shadow: 0 0 5px currentColor; }
-  .tk-item .st.run { color: #4dc3ff; background: rgba(77,195,255,.12); border: 1px solid rgba(77,195,255,.4); }
-  .tk-item .st.ok { color: #4cd98a; background: rgba(76,217,138,.12); border: 1px solid rgba(76,217,138,.4); }
-  .tk-item .st.bad { color: #ff8a6b; background: rgba(255,138,107,.12); border: 1px solid rgba(255,138,107,.4); }
-  .tk-item .tm { font-size: 10px; color: var(--dim); flex-shrink: 0; font-variant-numeric: tabular-nums; }
+  .tk-left { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+  .tk-item .ty { color: #fff; font-weight: 700; font-size: 12.5px; letter-spacing: .5px; }
+  .tk-item .idrow { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .tk-item .id { color: var(--sub); font-size: 10.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 200px; font-variant-numeric: tabular-nums; }
+  .tk-item .ico { width: 14px; height: 14px; flex-shrink: 0; border: 1px solid rgba(77,195,255,.5); border-radius: 50%; color: #4dc3ff; font-size: 9px; line-height: 12px; text-align: center; }
+  .tk-item .st { font-size: 10px; white-space: nowrap; flex-shrink: 0; }
+  .tk-item .st.run { color: #4dc3ff; }
+  .tk-item .st.ok { color: #4cd98a; }
+  .tk-item .st.bad { color: #ff8a6b; }
+  .tk-item .st.warn { color: #ffc84d; }
+  .tk-time { text-align: right; flex-shrink: 0; }
+  .tk-time .d { color: #fff; font-weight: 700; font-size: 13px; font-variant-numeric: tabular-nums; }
+  .tk-time .t { color: #9fc8e4; font-size: 11px; font-variant-numeric: tabular-nums; }
 
   /* 楼层平面图侧栏（保持不变） */
   #floor-plan { position: fixed; right: 12px; bottom: 12px; width: 463px; z-index: 46; display: none; background: linear-gradient(160deg, rgba(11,19,34,.95), rgba(5,10,20,.97)); border: 1px solid rgba(0,229,255,.28); border-radius: 12px; box-shadow: 0 4px 22px rgba(0,0,0,.45), inset 0 1px 0 rgba(127,212,255,.1); color: #e8f4ff; }
@@ -212,7 +239,22 @@
   #fp-robots .fr .dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
   #fp-robots .fr .dot.sim { background: #4dc3ff; box-shadow: 0 0 5px #4dc3ff; }
   #fp-robots .fr .dot.live { background: #4cd98a; box-shadow: 0 0 5px #4cd98a; }
+  #fp-robots .fr .sim-tag { font-size: 9px; color: #4dc3ff; border: 1px solid rgba(77,195,255,.5); border-radius: 6px; padding: 0 5px; white-space: nowrap; }
   #fp-robots .empty { font-size: 10px; color: #5b7a95; padding: 4px 6px; }
+
+  /* 透视模式：机器人跟随信息窗（替代头顶聚光灯/楼层标签） */
+  .sim-info { position: fixed; z-index: 45; transform: translate(-50%, -100%); pointer-events: none; min-width: 150px; background: linear-gradient(180deg, rgba(10,26,46,.95), rgba(6,16,30,.95)); border: 1px solid rgba(2,183,255,.45); border-radius: 10px; padding: 8px 10px 7px; margin-top: -11px; box-shadow: 0 4px 18px rgba(0,15,30,.6); }
+  .sim-info::after { content: ''; position: absolute; left: 50%; bottom: -7px; width: 12px; height: 12px; transform: translateX(-50%) rotate(45deg); background: rgba(6,16,30,.95); border-right: 1px solid rgba(2,183,255,.45); border-bottom: 1px solid rgba(2,183,255,.45); }
+  .si-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .si-name { color: #fff; font-weight: 700; font-size: 12.5px; white-space: nowrap; }
+  .si-badge { font-size: 10px; padding: 1px 7px; border-radius: 8px; white-space: nowrap; }
+  .si-badge.run { color: #4dc3ff; background: rgba(77,195,255,.14); border: 1px solid rgba(77,195,255,.4); }
+  .si-badge.bad { color: #ff8a6b; background: rgba(255,138,107,.14); border: 1px solid rgba(255,138,107,.4); }
+  .si-badge.ok { color: #4cd98a; background: rgba(76,217,138,.14); border: 1px solid rgba(76,217,138,.4); }
+  .si-badge.off { color: #9fb2c0; background: rgba(159,178,192,.12); border: 1px solid rgba(159,178,192,.35); }
+  .si-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 5px; }
+  .si-loc { color: #9fc8e4; font-size: 10.5px; white-space: nowrap; }
+  .si-batt { color: #4cd98a; font-size: 10.5px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 
   @media (max-height: 800px) {
     .devboard { max-height: 180px; }
@@ -256,7 +298,7 @@
 </div>
 <div id="panel">
   <div class="panel-box">
-    <button id="panel-close" title="关闭设置"></button>
+    <button id="panel-close" title="关闭设置">✕</button>
     <div class="panel-title">工作台设置</div>
     <div class="panel-row">
       <span class="lb">渲染质量</span>
@@ -284,8 +326,25 @@
       <span class="lb">建筑透明度</span>
       <span class="panel-slider"><input type="range" id="bld-opacity" min="10" max="100" value="100" autocomplete="off"><span class="pv" id="bld-opacity-val">100%</span></span>
     </div>
+    <div class="panel-row">
+      <span class="lb">显示模拟机器人</span>
+      <span class="seg"><button data-k="tg-sim" data-v="1">显示</button><button data-k="tg-sim" data-v="0" class="on">关闭</button></span>
+      <input type="checkbox" id="tg-sim" style="display:none">
+    </div>
+    <div class="panel-row">
+      <span class="lb">显示虚拟人</span>
+      <span class="seg"><button data-k="tg-greet" data-v="1" class="on">显示</button><button data-k="tg-greet" data-v="0">关闭</button></span>
+      <input type="checkbox" id="tg-greet" style="display:none" checked>
+    </div>
     <details class="panel-more">
-      <summary>更多设置（场景 / 时间 / 天气 / 模拟）</summary>
+      <summary>外立面调光（曝光 / 阳光 / 托底 / 锐度）</summary>
+      <div class="panel-row"><span class="lb">曝光</span><span class="panel-slider"><input type="range" id="tune-exposure" min="0.5" max="1.2" step="0.01" value="0.82" autocomplete="off"><span class="pv" id="tune-exposure-val">0.82</span></span></div>
+      <div class="panel-row"><span class="lb">阳光强度</span><span class="panel-slider"><input type="range" id="tune-sun" min="0.3" max="2" step="0.05" value="1" autocomplete="off"><span class="pv" id="tune-sun-val">×1.00</span></span></div>
+      <div class="panel-row"><span class="lb">立面托底</span><span class="panel-slider"><input type="range" id="tune-lift" min="0" max="0.5" step="0.01" value="0" autocomplete="off"><span class="pv" id="tune-lift-val">0.00</span></span></div>
+      <div class="panel-row"><span class="lb">贴图锐度</span><span class="panel-slider"><input type="range" id="tune-sharp" min="1" max="16" step="1" value="1" autocomplete="off"><span class="pv" id="tune-sharp-val">1x</span></span></div>
+    </details>
+    <details class="panel-more">
+      <summary>更多设置（场景 / 时间 / 天气）</summary>
       <div class="qualitybox"><b>画质</b><select id="quality-select"><option value="auto">自动</option><option value="high">高</option><option value="medium">中</option><option value="low">低</option></select><span class="qnote">按帧率自动选择</span></div>
       <div class="timebox">
         <div class="row"><b>时间 / 太阳</b><span id="time-val">12:00</span><button id="time-play">▶ 播放</button><label style="display:flex;align-items:center;gap:3px;font-size:11px;cursor:pointer"><input type="checkbox" id="time-realtime"> 实时</label></div>
@@ -299,12 +358,6 @@
         <button data-w="storm">大雨</button>
         <button data-w="snow">大雪</button>
         <button data-w="fog">雾</button>
-      </div>
-      <div class="simbox">
-        <button id="cruise-btn">自动巡航（360°逆时针）</button>
-        <button id="demo6-btn">透视 6号楼（双机模拟）</button>
-        <button id="demo2-btn">透视 2号楼（双机模拟）</button>
-        <div class="simhint">场景里点一下 2/6 号楼即可进入透视；再点楼板选层</div>
       </div>
       <div class="toggles">
         <div class="tg-group">基础</div>
@@ -321,9 +374,6 @@
         <div class="tg-group">标注</div>
         <label><input type="checkbox" id="tg-landmark" checked> 地标</label>
         <label><input type="checkbox" id="tg-poi" checked> 名称标注</label>
-        <div class="tg-group">业务</div>
-        <label><input type="checkbox" id="tg-dev"> 物流设备模型</label>
-        <label><input type="checkbox" id="tg-live" checked> 真实机器人（仅透视）</label>
       </div>
     </details>
     <div class="panel-foot">
@@ -335,10 +385,21 @@
 <div id="hint">拖拽平移 · 滚轮缩放 · 中键旋转 · 单击楼栋进入透视 · 单击楼面选层</div>
 <button id="demo-back" style="display:none; position:fixed; top:70px; left:50%; transform:translateX(-50%); z-index:56; background:rgba(20,30,40,.85); color:#cfe0f2; border:1px solid rgba(0,229,255,.4); border-radius:18px; padding:7px 24px; font-size:13px; letter-spacing:2px; cursor:pointer;">← 返回总览</button>
 <div id="topbar">
+  <div class="tb-inner">
+    <button id="logo-home-btn" title="返回总览" aria-label="返回总览"></button>
+    <button id="xray-top-btn" class="tb-img-btn" title="透视切换（70% / 100%）" aria-label="透视切换" aria-pressed="false">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12c2-4.7 5.3-7 10-7s8 2.3 10 7c-2 4.7-5.3 7-10 7S4 16.7 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
+      <span>透视</span>
+    </button>
+    <button id="cruise-top-btn" class="tb-img-btn" aria-pressed="false" title="围绕医院巡航；空闲 1 分钟自动开始，移动鼠标返回总览" disabled>
+      <i class="tb-ico ico-cruise" aria-hidden="true"></i><span>巡航</span>
+    </button>
+    <button id="settings-btn" class="tb-img-btn" title="工作台设置">
+      <i class="tb-ico ico-settings" aria-hidden="true"></i><span>设置</span>
+    </button>
+    <div class="tb-datetime"><span id="rt-date"></span><span id="rt-clock"></span></div>
+  </div>
   <div class="tb-weather" id="rt-weather">杭州 · 获取天气中…</div>
-  <button id="alert-top-btn" class="tb-img-btn" title="实时告警"></button>
-  <button id="cruise-top-btn" class="tb-img-btn" aria-pressed="false" title="围绕医院巡航；空闲 1 分钟自动开始，移动鼠标返回总览" disabled></button>
-  <button id="settings-btn" class="tb-img-btn" title="工作台设置"></button>
 </div>
 <style>
   @keyframes lspin { to { transform: rotate(360deg); } }
@@ -347,6 +408,8 @@
 </style>
 <button id="hide-left-btn" class="hide-tab" title="收起 / 展开左栏">一键隐藏</button>
 <button id="hide-right-btn" class="hide-tab" title="收起 / 展开右栏">一键隐藏</button>
+<!-- 前景吉祥物：APNG 动画（挥手 + 问候），固定在屏幕位置，不随模型移动 -->
+<img id="greet-apng" src="/digital-twin/assets/ui/APNG动画带会话.png?v=57cbcf08" alt="" draggable="false">
 <div id="charts-left" class="charts-col show">
   <div class="chart-card charts-anim" id="devboard-card" style="transition-delay:.04s">
     <h4>设备看板</h4>
@@ -793,7 +856,7 @@ const D_TOP = new THREE.Color(0x3a7ac4), D_MID = new THREE.Color(0x76aadd), D_BO
 const H_TOP = new THREE.Color(0x35568f), H_MID = new THREE.Color(0x8fb8dd), H_BOT = new THREE.Color(0xd8e6f0);
 const S_TOP = new THREE.Color(0x27406a), S_MID = new THREE.Color(0xa8654f), S_BOT = new THREE.Color(0xf2a35f);
 const N_TOP = new THREE.Color(0x0a1226), N_MID = new THREE.Color(0x111a30), N_BOT = new THREE.Color(0x1c2740);
-let weatherDim = 1, weatherBlend = 0;
+let weatherDim = 1, weatherBlend = 0, sunBoost = 1;
 
 const SUN_WHITE = new THREE.Color(0xffffff);
 // 结果写入调用方给的向量：updateSun 每帧调用，不能逐帧 new Vector3
@@ -826,7 +889,7 @@ function updateSun() {
   if (elv > 0.02) {
     // 主光拉强、环境光压低:明暗差出来立面才有体积感,不再是"均匀泛白"。
     // elv 封顶 0.9,否则正午太阳把白墙面打到过曝,反倒丢了板缝细节
-    sunLight.intensity = (0.55 + Math.min(elv, 0.9) * 3.05) * weatherDim;
+    sunLight.intensity = (0.55 + Math.min(elv, 0.9) * 3.05) * weatherDim * sunBoost;
     sunLight.color.copy(SUN_LOW).lerp(SUN_WHITE, Math.min(1, elv * 1.6));
     sunDisc.visible = true;
   } else {
@@ -1679,60 +1742,10 @@ function stepCut() {
 }
 
 // ---------- 物流设备模型 ----------
-const DEVICES = [
-  { file: '/models/models/detail/meal.glb', name: '送餐车' },
-  { file: '/models/models/detail/medicine.glb', name: '送药车' },
-  { file: '/models/models/detail/waste.glb', name: '污物车' },
-  { file: '/models/models/detail/platform.glb', name: '物流平台' },
-];
+// 设置项已移除：保持空组（聚焦模式显隐列表里引用）
 const devicesGroup = new THREE.Group();
 devicesGroup.visible = false;
 scene.add(devicesGroup);
-let devicesLoaded = false;
-const devStatus = document.createElement('div');
-devStatus.style.cssText = 'position:fixed;top:72px;right:12px;background:rgba(20,30,40,.72);color:#dfe8f0;font-size:12px;padding:5px 12px;border-radius:14px;display:none';
-document.body.appendChild(devStatus);
-
-async function loadDevices() {
-  if (devicesLoaded) return;
-  devicesLoaded = true;
-  const strip = new THREE.Mesh(
-    new THREE.PlaneGeometry(130, 26),
-    new THREE.MeshLambertMaterial({ color: 0xdfe5ea })
-  );
-  strip.rotation.x = -Math.PI / 2;
-  strip.position.set(0, 0.05, H / 2 + 16);
-  devicesGroup.add(strip);
-
-  const loader = makeGLTFLoader();
-  let done = 0;
-  for (let i = 0; i < DEVICES.length; i++) {
-    const d = DEVICES[i];
-    devStatus.style.display = 'block';
-    devStatus.textContent = `加载物流设备模型 ${done}/${DEVICES.length}…`;
-    try {
-      const gltf = await loader.loadAsync(d.file);
-      const obj = gltf.scene;
-      const box = new THREE.Box3().setFromObject(obj);
-      const size = box.getSize(new THREE.Vector3());
-      const s = 3.2 / Math.max(size.y, 1e-6);
-      obj.scale.setScalar(s);
-      const c = box.getCenter(new THREE.Vector3());
-      const x = -48 + i * 32;
-      obj.position.set(x - c.x * s, -box.min.y * s + 0.1, H / 2 + 16 - c.z * s);
-      devicesGroup.add(obj);
-      const lb = makeLabel(d.name, 'rgba(20,30,40,0.75)', '#ffffff');
-      lb.position.set(x, 6.5, H / 2 + 26);
-      devicesGroup.add(lb);
-      done++;
-      devStatus.textContent = `加载物流设备模型 ${done}/${DEVICES.length}`;
-    } catch (e) {
-      console.warn('设备模型加载失败:', d.file, e);
-      done++;
-    }
-  }
-  setTimeout(() => { devStatus.style.display = 'none'; }, 1500);
-}
 
 // ---------- 面板 ----------
 const $ = (id) => document.getElementById(id);
@@ -1748,10 +1761,8 @@ $('tg-real').onchange = (e) => {
     realGroup.visible = false;
   }
 };
-$('tg-dev').onchange = (e) => {
-  devicesGroup.visible = e.target.checked;
-  if (e.target.checked) loadDevices();
-};
+// 物流设备模型开关已从设置中移除：保持默认关闭
+devicesGroup.visible = false;
 
 // ---------- 时间/天气 UI ----------
 const timeSlider = $('time-slider'), timeVal = $('time-val'), timePlay = $('time-play');
@@ -1781,7 +1792,7 @@ document.querySelectorAll('.weatherbox button').forEach((b) => {
 // ---------- 自动巡航（360° 逆时针环绕医院主体） ----------
 const cruiseState = { on: false, automatic: false, angle: 0, r: 400, h: 200, center: new THREE.Vector3(), startPos: new THREE.Vector3(), ease: 1 };
 const cruiseTV = new THREE.Vector3();
-const cruiseButtons = [$('cruise-btn'), $('cruise-top-btn')];
+const cruiseButtons = [$('cruise-top-btn')];
 const CRUISE_SPEED = 0.12; // 弧度/秒，约 52 秒一圈
 const CRUISE_IDLE_MS = 60_000;
 let lastActivityAt = performance.now();
@@ -1909,7 +1920,7 @@ timeRealtime.onchange = () => {
 timeSlider.disabled = timePlay.disabled = timeRealtime.checked; // 默认非实时：手动模式可用
 setInterval(() => {
   const d = hangzhouNow();
-  // 顶栏时钟已按设计稿移除，这里只保留实时模式下的场景时间推进
+  // 顶栏右上角日期 + 时钟（.tb-datetime 内的 #rt-date / #rt-clock）
   if (rtClock) rtClock.textContent = [d.getHours(), d.getMinutes(), d.getSeconds()].map((n) => String(n).padStart(2, '0')).join(':');
   const rtDate = $('rt-date');
   if (rtDate) {
@@ -2038,6 +2049,7 @@ async function loadLiveMarkerModel(mk, type, rid) {
     model.position.set(0, -mb.min.y * s, 0);
     model.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
     mk.obj.add(model);
+    if (robotXray.on) applyXrayTo(mk.obj);
     if (mk.placeholder) { mk.obj.remove(mk.placeholder); mk.placeholder.geometry.dispose(); mk.placeholder.material.dispose(); mk.placeholder = null; }
     mk.loaded = true;
   } catch (e) {
@@ -2064,6 +2076,7 @@ function createLiveMarker(r) {
   const fl = loc && liveState.floors.get(loc.sceneId + '/' + loc.floorKey);
   const mk = { obj: g, modelType: type, loaded: false, loading: false, placeholder: box, building: fl?.buildingName || null };
   liveMarkers.set(r.robotId, mk);
+  if (robotXray.on) applyXrayTo(g); // X 光模式下新建标记也要穿透渲染
   if (mk.placeholder) {
     const bc = addBeacon(g, '·');
     mk.beacon = bc;
@@ -2071,6 +2084,7 @@ function createLiveMarker(r) {
   mk.floor = null;
   // 总览只保留方块；透视里再拉 8~12MB 的机器人模型
   if (focusState.active) loadLiveMarkerModel(mk, type, r.robotId);
+  makeLiveInfoWindow(mk, r.robotId);
   refreshLiveMarkers();
 }
 function removeLiveMarker(rid) {
@@ -2078,6 +2092,8 @@ function removeLiveMarker(rid) {
   if (!mk) return;
   const i = BEACONS.indexOf(mk.beacon);
   if (i >= 0) BEACONS.splice(i, 1);
+  const rec = liveInfoEls.get(rid);
+  if (rec) { rec.el.remove(); liveInfoEls.delete(rid); }
   liveGroup.remove(mk.obj);
   liveMarkers.delete(rid);
 }
@@ -2095,7 +2111,6 @@ function liveFloorFrame(name, n) {
 }
 
 function refreshLiveMarkers() {
-  if (!$('tg-live')) return;
   for (const [rid, mk] of liveMarkers) {
     const r = liveState.robots.get(rid);
     const loc = r && readyPose(r);
@@ -2125,7 +2140,10 @@ function refreshLiveMarkers() {
       setBeaconTag(mk.beacon, flNum != null ? flNum + 'F' : '·');
     }
     // 只显示「当前透视楼栋」的真机：整栋态全显示，选层后只剩当前层，别栋一律隐藏
-    mk.obj.visible = !!st?.active && (st.selectedFloor == null || st.selectedFloor === flNum);
+    // 总览 X 光模式（建筑透明度 < 80%）下全部真机可见
+    mk.obj.visible = (robotXray.on && !focusState.active)
+      ? true
+      : (!!st?.active && (st.selectedFloor == null || st.selectedFloor === flNum));
   }
   for (const [rid, r] of liveState.robots) {
     if (liveMarkers.has(rid)) continue;
@@ -2136,8 +2154,8 @@ function refreshLiveMarkers() {
     if (!buildingTransformFor(floor)) continue;
     createLiveMarker(r);
   }
-  // 总览里不显示真机：新建的标记也要在最后统一压掉，避免有一帧露出来
-  if (!focusState.active) for (const mk of liveMarkers.values()) mk.obj.visible = false;
+  // 总览里不显示真机（X 光模式除外）：新建的标记也要在最后统一压掉，避免有一帧露出来
+  if (!focusState.active && !robotXray.on) for (const mk of liveMarkers.values()) mk.obj.visible = false;
   updateLiveHud();
 }
 function handleLiveMessage(msg) {
@@ -2205,7 +2223,6 @@ function connectLive() {
     console.warn('[twin] 中继连接失败', e);
   }
 }
-$('tg-live').onchange = (e) => { liveGroup.visible = e.target.checked && focusState.active; };
 connectLive();
 setInterval(refreshLiveMarkers, 2000); // 兜底刷新位置
 
@@ -2221,6 +2238,32 @@ $('settings-btn').onclick = () => {
 $('panel-close').onclick = closePanel;
 $('panel-cancel').onclick = closePanel;
 $('panel-done').onclick = closePanel;
+// 设置窗口可拖动：按住标题栏移动，拖离默认居中位置后就钉在新位置
+(function () {
+  const panel = $('panel'), title = panel.querySelector('.panel-title');
+  let drag = null;
+  title.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    const r = panel.getBoundingClientRect();
+    panel.style.left = r.left + 'px';
+    panel.style.top = r.top + 'px';
+    panel.style.transform = 'none';
+    panel.classList.add('dragged');
+    drag = { dx: e.clientX - r.left, dy: e.clientY - r.top };
+    title.setPointerCapture(e.pointerId);
+    e.preventDefault();
+  });
+  title.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    const x = Math.min(Math.max(e.clientX - drag.dx, 0), window.innerWidth - panel.offsetWidth);
+    const y = Math.min(Math.max(e.clientY - drag.dy, 0), window.innerHeight - panel.offsetHeight);
+    panel.style.left = x + 'px';
+    panel.style.top = y + 'px';
+  });
+  const end = () => { drag = null; };
+  title.addEventListener('pointerup', end);
+  title.addEventListener('pointercancel', end);
+})();
 // 渲染质量分段按钮 ↔ 画质下拉
 function syncQualitySeg() {
   const q = $('quality-select').value;
@@ -2245,10 +2288,43 @@ document.querySelectorAll('#panel .seg button[data-k]').forEach((b) => {
     b.parentElement.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
   });
 });
+// 建筑透明度 ≤ 80%（总览）：显示楼内真机并开 X 光渲染，透过楼栋看到机器人
+const robotXray = { on: false };
+function applyXrayTo(root) {
+  root.traverse((o) => {
+    if (!o.isMesh || !o.material) return;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    let xrayable = false;
+    for (const m of mats) {
+      if (!m.userData.xrayBase) m.userData.xrayBase = { depthTest: m.depthTest, depthWrite: m.depthWrite, transparent: m.transparent };
+      const b = m.userData.xrayBase;
+      if (!b.depthTest) continue; // 信标本来就是穿透渲染
+      xrayable = true;
+      if (robotXray.on) { m.transparent = true; m.depthTest = false; m.depthWrite = false; }
+      else { m.transparent = b.transparent; m.depthTest = b.depthTest; m.depthWrite = b.depthWrite; }
+      m.needsUpdate = true;
+    }
+    if (xrayable) {
+      // 画序按 Object3D.renderOrder 而非材质：真机 X 光排在半透明楼栋（0 层）之后
+      if (o.userData.xrayRO == null) o.userData.xrayRO = o.renderOrder;
+      o.renderOrder = robotXray.on ? 20 : o.userData.xrayRO;
+    }
+  });
+}
+function syncRobotXray() {
+  const on = (+$('bld-opacity').value) <= 80 && !focusState.active;
+  if (robotXray.on === on) return;
+  robotXray.on = on;
+  if (!focusState.active) liveGroup.visible = on;
+  for (const mk of liveMarkers.values()) applyXrayTo(mk.obj);
+  refreshLiveMarkers(); // 总览可见性随 X 光开关切换
+  syncXraySim();
+}
 // 建筑透明度：精模楼栋整体不透明度（100% = 实心）+ 透视壳体着色器增益
 function syncOpacity() {
   const v = +$('bld-opacity').value;
   $('bld-opacity-val').textContent = v + '%';
+  $('xray-top-btn').setAttribute('aria-pressed', String(v === 70));
   holoMat.uniforms.uGain.value = v / 100; // 默认 100% 时透视壳体保持原设计的观感
   const on = v < 100;
   for (const m of bldFade.mats) {
@@ -2264,12 +2340,52 @@ function syncOpacity() {
   }
   if (bldFade.pre) bldFade.pre.visible = on;
   bldFade.on = on;
+  syncRobotXray();
 }
 $('bld-opacity').addEventListener('input', syncOpacity);
+$('xray-top-btn').addEventListener('click', () => {
+  $('bld-opacity').value = +$('bld-opacity').value === 70 ? 100 : 70;
+  syncOpacity();
+});
 syncOpacity();
-// 点击模拟/透视按钮后自动收起设置面板，避免居中弹窗挡住场景鼠标操作
-document.querySelectorAll('.simbox button').forEach((b) => {
-  b.addEventListener('click', closePanel);
+
+// ---------- 外立面调光（诊断参数）：曝光 / 阳光强度 / 立面托底 / 贴图锐度 ----------
+$('tune-exposure').addEventListener('input', () => {
+  const v = +$('tune-exposure').value;
+  renderer.toneMappingExposure = v;
+  $('tune-exposure-val').textContent = v.toFixed(2);
+});
+$('tune-sun').addEventListener('input', () => {
+  sunBoost = +$('tune-sun').value;
+  $('tune-sun-val').textContent = '×' + sunBoost.toFixed(2);
+  updateSun();
+});
+// 立面托底：给精模楼栋加恒定自发光（同周边城市的托底思路），抬升背光面
+$('tune-lift').addEventListener('input', () => {
+  const v = +$('tune-lift').value;
+  realGroup.traverse((o) => {
+    if (!o.isMesh || !o.userData.buildingName) return;
+    for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+      if (m.isMeshStandardMaterial && !m.emissiveMap) {
+        m.emissive.setRGB(1, 1, 1);
+        m.emissiveIntensity = v;
+      }
+    }
+  });
+  $('tune-lift-val').textContent = v.toFixed(2);
+});
+$('tune-sharp').addEventListener('input', () => {
+  const a = Math.min(+$('tune-sharp').value, renderer.capabilities.getMaxAnisotropy());
+  const seen = new Set();
+  realGroup.traverse((o) => {
+    if (!o.isMesh) return;
+    for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+      for (const t of [m.map, m.normalMap, m.roughnessMap, m.aoMap]) {
+        if (t && !seen.has(t)) { seen.add(t); t.anisotropy = a; t.needsUpdate = true; }
+      }
+    }
+  });
+  $('tune-sharp-val').textContent = a + 'x';
 });
 
 // ---------- ECharts 指标面板 ----------
@@ -2301,38 +2417,76 @@ async function initCharts() {
   refreshDeviceBoard();
   refreshTaskBoard();
   renderTaskRecords();
+  refreshTwinStats(); // 中控统计接口（任务汇总 + 趋势），每 60s 刷新一次（上游限流 60 次/分钟）
   setInterval(refreshDeviceBoard, 3000);
   setInterval(refreshTaskBoard, 3000);
-  setInterval(renderTrendChart, 30000);
+  setInterval(refreshTwinStats, 60000);
   setTimeout(() => Object.values(chartsState.charts).forEach((c) => c.resize()), 1000);
   window.addEventListener('resize', () => { if ($('charts-panel').classList.contains('show')) Object.values(chartsState.charts).forEach((c) => c.resize()); });
 }
-// ---------- 左右指标栏（蓝湖设计稿）：数据对接 + 缺失数据造数 ----------
+// ---------- 左右指标栏（蓝湖设计稿）：全部对接真实数据，缺失时显示空/0，不造数 ----------
 const rnd = (a, b) => a + Math.random() * (b - a);
 const pad2 = (n) => String(n).padStart(2, '0');
 const fmtTS = (t) => { const d = new Date(t); return `${d.getFullYear()}${pad2(d.getMonth() + 1)}${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`; };
 
-// 中控没任务时的兜底演示记录（造数）
-const MOCK_TASKS = [
-  { intakeId: 'mock-1', taskId: 'DT-20261120-0092', description: '常规配送', status: 'running', robotSn: '送餐机器人C-02', type: 'meal', _recvAt: Date.now() - 9 * 60000 },
-  { intakeId: 'mock-2', taskId: 'DT-20261120-0091', description: '药品配送', status: 'success', robotSn: '送药机器人M-01', type: 'medicine', _recvAt: Date.now() - 24 * 60000 },
-  { intakeId: 'mock-3', taskId: 'DT-20261120-0090', description: '物资转运', status: 'running', robotSn: '送货机器人G-03', type: 'waste', _recvAt: Date.now() - 35 * 60000 },
-  { intakeId: 'mock-4', taskId: 'DT-20261120-0089', description: '标本转运', status: 'failed', robotSn: '送药机器人M-02', type: 'medicine', _recvAt: Date.now() - 51 * 60000 },
-  { intakeId: 'mock-5', taskId: 'DT-20261120-0088', description: '常规配送', status: 'success', robotSn: '送餐机器人C-01', type: 'meal', _recvAt: Date.now() - 66 * 60000 },
-  { intakeId: 'mock-6', taskId: 'DT-20261120-0087', description: '医废清运', status: 'running', robotSn: '医废车Y-01', type: 'medical', _recvAt: Date.now() - 78 * 60000 },
-];
+// ---------- 中控任务统计接口（GET /twin/statistics，经本服务代理） ----------
+const twinStats = { today: null, week: null, todayHourly: null, err: null, busy: false };
+async function fetchTwinStatistics(startISO, endISO, granularity) {
+  try {
+    const r = await fetch(`/twin/statistics?startTime=${encodeURIComponent(startISO)}&endTime=${encodeURIComponent(endISO)}&granularity=${granularity}`);
+    const j = await r.json();
+    return r.ok && j && j.code === 0 && j.data ? j.data : null;
+  } catch (e) {
+    twinStats.err = e;
+    return null;
+  }
+}
+function shISO(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}T${String(d.getHours()).padStart(2, '0')}:00:00+08:00`;
+}
+async function refreshTwinStats() {
+  if (twinStats.busy) return;
+  twinStats.busy = true;
+  try {
+    const now = hangzhouNow();
+    const t0 = new Date(now); t0.setHours(0, 0, 0, 0);
+    const t1 = new Date(t0); t1.setDate(t1.getDate() + 1);
+    const w0 = new Date(t0); w0.setDate(w0.getDate() - 6);
+    const [today, week, hourly] = await Promise.all([
+      fetchTwinStatistics(shISO(t0), shISO(t1), 'day'),
+      fetchTwinStatistics(shISO(w0), shISO(t1), 'day'),
+      // 正在看「今日」曲线时同步刷新小时桶，页面跨零点也不会停留在昨天的数据
+      trendMode === 'day' ? fetchTwinStatistics(shISO(t0), shISO(t1), 'hour') : null,
+    ]);
+    if (today) twinStats.today = today;
+    if (week) twinStats.week = week;
+    if (hourly) twinStats.todayHourly = hourly;
+    if (today || week) { refreshTaskBoard(); renderTrendChart(); }
+  } catch (e) { twinStats.err = e; }
+  twinStats.busy = false;
+}
 
-// ---------- 近一周任务趋势（无历史数据，造数） ----------
+// ---------- 近一周任务趋势（中控统计接口；接口不可用时图表留空，不造数） ----------
 const trendData = { labels: null, week: null, todayLabels: null, day: null, todayTotal: null };
+// 统计桶的 startTime 是 UTC ISO：平移 8h 后按 UTC 字段读，得到东八区墙钟时间（与浏览器时区无关）
+function bucketLabel(iso, hourly) {
+  const hz = new Date(new Date(iso).getTime() + 8 * 3600000);
+  return hourly ? pad2(hz.getUTCHours()) + ':00' : (hz.getUTCMonth() + 1) + '/' + hz.getUTCDate();
+}
 function trendSeriesData() {
-  if (trendData.labels == null) {
-    const d = new Date();
-    trendData.labels = Array.from({ length: 7 }, (_, i) => { const t = new Date(d.getTime() - (6 - i) * 86400000); return (t.getMonth() + 1) + '/' + t.getDate(); });
-    let v = 220; trendData.week = [];
-    for (let i = 0; i < 7; i++) { v = Math.min(420, Math.max(120, v + rnd(-55, 55))); trendData.week.push(Math.round(v)); }
-    trendData.todayLabels = Array.from({ length: 12 }, (_, i) => pad2(i * 2) + ':00');
-    trendData.day = Array.from({ length: 12 }, () => Math.round(rnd(3, 24)));
-    trendData.todayTotal = trendData.day.reduce((a, b) => a + b, 0);
+  const w = twinStats.week;
+  if (w && w.trend && w.trend.buckets && w.trend.buckets.length) {
+    trendData.labels = w.trend.buckets.map((b) => bucketLabel(b.startTime, false));
+    trendData.week = w.trend.buckets.map((b) => b.submitted);
+  }
+  const h = twinStats.todayHourly;
+  if (h && h.trend && h.trend.buckets && h.trend.buckets.length) {
+    // 今日曲线只画 0 点到当前整点，还没到的整点不显示（桶起点是真实 UTC 时刻，直接比 Date.now）
+    const arrived = h.trend.buckets.filter((b) => new Date(b.startTime).getTime() <= Date.now());
+    const buckets = arrived.length ? arrived : h.trend.buckets;
+    trendData.todayLabels = buckets.map((b) => bucketLabel(b.startTime, true));
+    trendData.day = buckets.map((b) => b.submitted);
+    trendData.todayTotal = h.trend.buckets.reduce((a, b) => a + b.submitted, 0);
   }
   return trendData;
 }
@@ -2344,12 +2498,12 @@ function renderTrendChart() {
   const isWeek = trendMode === 'week';
   c.setOption({
     backgroundColor: 'transparent',
-    grid: { left: 30, right: 8, top: 12, bottom: 18 },
+    grid: { left: 8, right: 20, top: 18, bottom: 6, containLabel: true },
     tooltip: { trigger: 'axis', axisPointer: { type: 'line', lineStyle: { color: 'rgba(2,183,255,.5)' } } },
-    xAxis: { type: 'category', boundaryGap: false, data: isWeek ? td.labels : td.todayLabels, axisLabel: { color: '#7a95b0', fontSize: 9.5 }, axisLine: { lineStyle: { color: 'rgba(2,183,255,.3)' } } },
+    xAxis: { type: 'category', boundaryGap: false, data: (isWeek ? td.labels : td.todayLabels) || [], axisLabel: { color: '#7a95b0', fontSize: 9.5 }, axisLine: { lineStyle: { color: 'rgba(2,183,255,.3)' } } },
     yAxis: { type: 'value', splitLine: { lineStyle: { color: 'rgba(2,183,255,.1)' } }, axisLabel: { color: '#7a95b0', fontSize: 9.5 } },
     series: [{
-      type: 'line', smooth: true, symbol: 'circle', symbolSize: 5, data: isWeek ? td.week : td.day,
+      type: 'line', smooth: true, symbol: 'circle', symbolSize: 5, data: (isWeek ? td.week : td.day) || [],
       lineStyle: { width: 2, color: '#3cc0ff', shadowColor: 'rgba(2,183,255,.6)', shadowBlur: 8 },
       itemStyle: { color: '#9fe8ff', borderColor: '#0289ff' },
       areaStyle: { color: new window.echarts.graphic.LinearGradient(0, 0, 0, 1, [{ offset: 0, color: 'rgba(2,183,255,.4)' }, { offset: 1, color: 'rgba(2,183,255,.02)' }]) },
@@ -2357,7 +2511,7 @@ function renderTrendChart() {
   });
 }
 
-// ---------- 设备看板（中控实时统计；未连接时演示数据） ----------
+// ---------- 设备看板（中控实时统计；未连接时全 0，不造数） ----------
 function refreshDeviceBoard() {
   const robots = Array.from(liveState.robots.values());
   let total, online, busy, idle, alarm;
@@ -2374,8 +2528,7 @@ function refreshDeviceBoard() {
       return !!loc && !!loc.projectionStatus && ['stale', 'unsupported'].includes(loc.projectionStatus);
     }).length;
   } else {
-    total = 12; online = 10; busy = 4; idle = 6; alarm = 2;
-    if (busy + idle > online) idle = Math.max(0, online - busy);
+    total = 0; online = 0; busy = 0; idle = 0; alarm = 0;
   }
   // 只写数字 span，保留「在线设备」等标签
   const set = (id, v) => { const el = $(id); if (el) (el.querySelector('.v') || el).textContent = v; };
@@ -2419,10 +2572,8 @@ function robotLocText(r) {
 function robotBattery(r) {
   const st = r.state || {};
   if (st.batteryPercent != null) return st.batteryPercent;
-  // 中控没给电量时按编号生成稳定模拟值
-  let h = 0;
-  for (const ch of String(r.robotId || r.sn || '')) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-  return 18 + (h % 79);
+  // 中控未提供电量时不伪造数值（接口约定可空项不能造假；monitor 页同样显示“-”）
+  return null;
 }
 function buildRobotRow() {
   const root = document.createElement('div');
@@ -2463,10 +2614,16 @@ function updateRobotRow(row, r) {
   row.badge.className = 'rb-badge ' + cls;
   row.badge.textContent = label;
   const batt = robotBattery(r);
-  row.fill.style.width = batt + '%';
-  row.fill.style.background = batt >= 50 ? '#4cd98a' : batt >= 20 ? '#ffc84d' : '#ff6b6b';
-  row.pct.textContent = '电量' + batt + '%';
-  row.root.title = row.name.textContent + ' · ' + locText + ' · ' + label + ' · 电量 ' + batt + '%';
+  if (batt == null) {
+    row.fill.style.width = '0%';
+    row.fill.style.background = 'transparent';
+    row.pct.textContent = '电量--';
+  } else {
+    row.fill.style.width = batt + '%';
+    row.fill.style.background = batt >= 50 ? '#4cd98a' : batt >= 20 ? '#ffc84d' : '#ff6b6b';
+    row.pct.textContent = '电量' + batt + '%';
+  }
+  row.root.title = row.name.textContent + ' · ' + locText + ' · ' + label + (batt == null ? '' : ' · 电量 ' + batt + '%');
 }
 function robotPassFilter(r) {
   if (rbTab !== 'all' && displayTypeOf(r) !== rbTab) return false;
@@ -2479,7 +2636,8 @@ function robotPassFilter(r) {
     if (rbStatusF === 'alert' && st.onlineStatus === 'online' && st.freshness !== 'stale' && readyPose(r)) return false;
   }
   if (rbSearch) {
-    const q = (r.name || '') + (r.sn || '') + (r.robotId || '');
+    // 名称/编号/类型中文名都参与匹配，搜「送药」「医废」也能按类别过滤
+    const q = (r.name || '') + ' ' + (r.sn || '') + ' ' + (r.robotId || '') + ' ' + (RB_TAB_NAMES[displayTypeOf(r)] || '');
     if (!q.toLowerCase().includes(rbSearch.toLowerCase())) return false;
   }
   return true;
@@ -2528,23 +2686,52 @@ const TASK_STATUS = {
   resetting: { n: '重置中', cls: 'run' }, success: { n: '已完成', cls: 'ok' },
   failed: { n: '异常', cls: 'bad' }, canceled: { n: '已取消', cls: 'bad' }, unknown: { n: '未知', cls: 'warn' },
 };
+// 任务类型 → 中文显示名（设计稿：类型用中文）
+// 注意中控 systemCode 有连字符/下划线两种写法（med-waste / med_transit 等）
+const TASK_TYPE_CN = {
+  'meal-order': '点餐配送', meal: '点餐配送',
+  medicine: '送药配送', med_transit: '送药配送',
+  'med-waste': '医废回收', med_waste: '医废回收', waste: '医废回收', medical: '医废回收',
+  'material-transit': '物资配送', material: '物资配送',
+  delivery: '常规配送',
+};
 function taskTypeName(tk) {
-  const biz = tk.visits && tk.visits.length && tk.visits[0].businesses && tk.visits[0].businesses[0];
-  if (biz && (biz.type || biz.description)) return biz.type || biz.description;
-  if (tk.description) return tk.description;
-  const r = liveState.robots.get(tk.robotId);
-  if (r) return RB_TAB_NAMES[displayTypeOf(r)] + '任务';
-  return '配送任务';
+  const sc = tk.systemCode || tk.type || '';
+  if (TASK_TYPE_CN[sc]) return TASK_TYPE_CN[sc];
+  if (/meal|点餐|送餐/.test(sc)) return '点餐配送';
+  if (/medicine|med[-_]|送药|药品/.test(sc)) return '送药配送';
+  if (/waste|医废|垃圾/.test(sc)) return '医废回收';
+  if (/material|物资|送货/.test(sc)) return '物资配送';
+  if (tk.description && tk.description.length <= 14 && !/[\[（]/.test(tk.description)) return tk.description;
+  if (tk.description && tk.description.length <= 22) return tk.description.split(/[\[（]/)[0];
+  return '常规配送';
 }
 function taskTabOf(tk) {
+  // 中控任务大多未分配（robotId=null），按 systemCode 归类；机器人侧类型作兜底
+  // 注意先判 waste：med-waste 含 "med-" 前缀，放后面会被误归到送药
+  const sc = tk.systemCode || '';
+  if (/meal|送餐|点餐/.test(sc)) return 'meal';
+  if (/waste|医废/.test(sc)) return 'medical';
+  if (/medicine|med[-_]transit|送药/.test(sc)) return 'medicine';
+  if (/material|送货|物资/.test(sc)) return 'waste';
   const r = liveState.robots.get(tk.robotId);
-  return r ? displayTypeOf(r) : (tk.type || 'waste');
+  if (r) return displayTypeOf(r);
+  return tk.type || 'waste';
 }
 function taskStatusInfo(tk) { return TASK_STATUS[tk.status] || { n: tk.status || '未知', cls: 'warn' }; }
 function refreshTaskBoard() {
   const tasks = Array.from(liveState.tasks.values());
   let total, done, running, fail;
-  if (tasks.length) {
+  // 优先用中控统计接口（今日口径）；接口没回来时退到 WebSocket 窗口内计数，再退到演示数据
+  const st = twinStats.today && twinStats.today.summary;
+  if (st && Number.isFinite(st.total)) {
+    total = st.total;
+    done = st.succeeded || 0;
+    running = (st.running || 0) + (st.pending || 0) + (st.paused || 0);
+    fail = (st.abnormal || 0) + (st.canceled || 0) + (st.other || 0);
+    const tag = $('tk-tag');
+    if (tag) tag.textContent = '统计接口';
+  } else if (tasks.length) {
     total = tasks.length;
     done = tasks.filter((t) => t.status === 'success').length;
     running = tasks.filter((t) => ['pending_assignment', 'resolving', 'ready', 'assigned', 'running', 'resetting'].includes(t.status)).length;
@@ -2552,13 +2739,10 @@ function refreshTaskBoard() {
     const tag = $('tk-tag');
     if (tag) tag.textContent = '中控推送';
   } else {
-    // 演示基线（造数），随时间轻微漂移
-    total = 275 + Math.round(rnd(-3, 3));
-    done = 268 + Math.round(rnd(-2, 2));
-    running = Math.max(2, 5 + Math.round(rnd(-2, 2)));
-    fail = Math.max(1, 2 + Math.round(rnd(-1, 1)));
+    // 无任何数据源：显示 0，不造数
+    total = 0; done = 0; running = 0; fail = 0;
     const tag = $('tk-tag');
-    if (tag) tag.textContent = '演示数据';
+    if (tag) tag.textContent = '暂无数据';
   }
   const set = (id, v) => { const el = $(id); if (el) el.textContent = v; };
   set('tk-total', total); set('tk-done', done); set('tk-running', running); set('tk-fail', fail);
@@ -2569,8 +2753,6 @@ function renderTaskRecords() {
   const box = $('task-record-list');
   if (!box) return;
   let tasks = Array.from(liveState.tasks.values());
-  const real = tasks.length > 0;
-  if (!real) tasks = MOCK_TASKS;
   tasks = tasks.filter((t) => tkTab === 'all' || taskTabOf(t) === tkTab);
   let empty = box.querySelector('.rl-empty');
   if (!tasks.length) {
@@ -2588,12 +2770,20 @@ function renderTaskRecords() {
     if (!row) {
       const root = document.createElement('div');
       root.className = 'tk-item';
-      const ty = document.createElement('span'); ty.className = 'ty';
+      const left = document.createElement('div'); left.className = 'tk-left';
+      const ty = document.createElement('div'); ty.className = 'ty';
+      const idrow = document.createElement('div'); idrow.className = 'idrow';
       const id = document.createElement('span'); id.className = 'id';
+      const ico = document.createElement('span'); ico.className = 'ico'; ico.textContent = '⋯';
       const st = document.createElement('span'); st.className = 'st';
-      const tm = document.createElement('span'); tm.className = 'tm';
-      root.append(ty, id, st, tm);
-      row = { root, ty, id, st, tm };
+      const time = document.createElement('div'); time.className = 'tk-time';
+      const d = document.createElement('div'); d.className = 'd';
+      const tm = document.createElement('div'); tm.className = 't';
+      idrow.append(id, ico, st);
+      left.append(ty, idrow);
+      time.append(d, tm);
+      root.append(left, time);
+      row = { root, ty, id, st, d, tm };
       tkRows.set(t.intakeId, row);
     }
     row.ty.textContent = taskTypeName(t);
@@ -2601,7 +2791,9 @@ function renderTaskRecords() {
     const info = taskStatusInfo(t);
     row.st.className = 'st ' + info.cls;
     row.st.textContent = info.n;
-    row.tm.textContent = fmtTS(t._recvAt || Date.now());
+    const ts = fmtTS(t._recvAt || Date.now()); // YYYYMMDD HH:MM:SS
+    row.d.textContent = ts.slice(0, 8);
+    row.tm.textContent = ts.slice(9);
     box.appendChild(row.root);
   }
   for (const [id, row] of tkRows) {
@@ -2640,7 +2832,10 @@ document.querySelectorAll('#rb-tabs button').forEach((b) => {
     renderRobotLiveList();
   });
 });
-$('rb-search').addEventListener('input', (e) => { rbSearch = e.target.value.trim(); renderRobotLiveList(); });
+// 搜索：input 之外再挂 keyup/change/compositionend/search，兼容 IME 输入法和个别内核
+// 不派发 input 的情况（中文组合输入、粘贴后鼠标点击等）
+const onRbSearchInput = () => { rbSearch = $('rb-search').value.trim(); renderRobotLiveList(); };
+['input', 'keyup', 'change', 'compositionend', 'search'].forEach((ev) => $('rb-search').addEventListener(ev, onRbSearchInput));
 $('rb-status').addEventListener('change', (e) => { rbStatusF = e.target.value; renderRobotLiveList(); });
 document.querySelectorAll('#tk-tabs button').forEach((b) => {
   b.addEventListener('click', () => {
@@ -2651,7 +2846,16 @@ document.querySelectorAll('#tk-tabs button').forEach((b) => {
 });
 // 趋势图切换
 $('trend-week').onclick = () => { trendMode = 'week'; $('trend-week').classList.add('on'); $('trend-day').classList.remove('on'); renderTrendChart(); };
-$('trend-day').onclick = () => { trendMode = 'day'; $('trend-day').classList.add('on'); $('trend-week').classList.remove('on'); renderTrendChart(); };
+$('trend-day').onclick = async () => {
+  trendMode = 'day';
+  $('trend-day').classList.add('on'); $('trend-week').classList.remove('on');
+  // 每次点击都重新拉当天小时桶：缓存跨零点会显示成昨天的曲线
+  const now = hangzhouNow();
+  const t0 = new Date(now); t0.setHours(0, 0, 0, 0);
+  const t1 = new Date(t0); t1.setDate(t1.getDate() + 1);
+  twinStats.todayHourly = await fetchTwinStatistics(shISO(t0), shISO(t1), 'hour');
+  renderTrendChart();
+};
 // 首帧之后空闲时再加载图表库，避免和模型争夺带宽
 function scheduleCharts() {
   const run = () => { initCharts(); };
@@ -3279,19 +3483,63 @@ function buildRoofProps() {
   console.log('[屋顶] 设备', boxes.length + tanks.length, '个 · 天线', antennas.length, '根');
 }
 
-// 周边城市体量：保留立面贴图但整体乘暗色调（约 85% 亮度），突出医院主体；关夜景发光与阴影
+// 改变窗间墙面时，同步调整贴图周期以保持窗洞实际尺寸。
+const CITY_WINDOW_PERIOD_X = 1.31, CITY_WINDOW_PERIOD_Y = 1.33;
+// 墙面单独提亮，窗洞不发光，避免背阴面过暗或出现异色窗。
+function whiteFacadeCanvas(emissive) {
+  const size = 2048, CW = 3, cell = size / CW;
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const g = c.getContext('2d');
+  g.fillStyle = '#d6d6d6';
+  g.fillRect(0, 0, size, size);
+  g.fillStyle = emissive ? '#000000' : '#999999';
+  for (let gy = 0; gy < CW; gy++) {
+    for (let gx = 0; gx < CW; gx++) {
+      const x = gx * cell, y = gy * cell;
+      const wf = 0.69 / CITY_WINDOW_PERIOD_X, hf = 0.67 / CITY_WINDOW_PERIOD_Y;
+      const wx = Math.round(x + cell * (1 - wf) / 2), wy = Math.round(y + cell * (1 - hf) / 2);
+      const ww = Math.round(cell * wf), wh = Math.round(cell * hf);
+      g.fillRect(wx, wy, ww, wh);
+    }
+  }
+  return c;
+}
+
+// 周边城市体量：浅灰外立面 + 窗户贴图；关夜景窗户发光与阴影
 function darkCity() {
-  const tint = new THREE.Color(0xd5dbe0);
+  const white = new THREE.Color(0xffffff);
+  const facadeWhite = new THREE.Color(1.25, 1.25, 1.25);
+  const lift = new THREE.Color(0x8a97a1);
+  const winDay = canvasTexture(whiteFacadeCanvas(false));
+  const winNight = canvasTexture(whiteFacadeCanvas(true));
+  winDay.repeat.set(1 / CITY_WINDOW_PERIOD_X, 1 / CITY_WINDOW_PERIOD_Y);
+  winNight.repeat.copy(winDay.repeat);
   surroundGroup.traverse((o) => {
     if (!o.isMesh || !o.material) return;
     const mats = Array.isArray(o.material) ? o.material : [o.material];
     for (const m of mats) {
       if (m.transparent) continue; // 航空灯等本来就透明的保持原样
-      m.color = tint;
-      m.emissiveMap = null;
-      m.emissive = new THREE.Color(0x000000);
-      m.emissiveIntensity = 0;
+      m.vertexColors = false;
+      m.color = white;
       m.needsUpdate = true;
+      if (m.userData.facade) {
+        // 立面：窗户贴图 + 发光图（墙体提亮已烘焙进图，随昼夜整体缩放）
+        m.map = winDay;
+        m.color = facadeWhite; // >1 抵消 ACES+0.82 曝光对白墙的压灰，窗色在贴图里已相应压暗
+        m.emissiveMap = winNight;
+        m.emissive = white;
+        m.emissiveIntensity = 1;
+        m.userData.emissiveBase = 1;
+        m.userData.nightGain = (m.userData.nightGain || 1) / 0.32;
+      } else {
+        // 屋面等：保持纯白 + 基础自发光托底
+        m.map = null;
+        m.emissiveMap = null;
+        m.emissive = lift;
+        m.emissiveIntensity = 0;
+        m.userData.emissiveBase = 0.32;
+      }
     }
     o.castShadow = false;
     o.receiveShadow = false;
@@ -3548,6 +3796,10 @@ darkCity();
 makeVignette();
 surroundGroup.visible = $('tg-surround').checked;
 $('tg-surround').onchange = (e) => { surroundGroup.visible = e.target.checked; };
+// 前景虚拟人（APNG 吉祥物）：工作台设置「显示虚拟人」控制，默认显示
+function syncGreet() { $('greet-apng').style.display = $('tg-greet').checked ? '' : 'none'; }
+$('tg-greet').addEventListener('change', syncGreet);
+syncGreet();
 
 // ---------- 画质档位：自动按帧率，手动可切高/中/低 ----------
 const QUALITY = { mode: 'auto', value: 'high', done: false, started: false, frames: 0, t0: 0 };
@@ -3582,12 +3834,14 @@ function applyQuality(q) {
 (function initQuality() {
   const qs = $('quality-select');
   const saved = localStorage.getItem('dt.quality');
-  if (saved && saved !== 'auto' && ['high', 'medium', 'low'].includes(saved)) {
+  if (saved && ['medium', 'low'].includes(saved)) {
     QUALITY.mode = saved; QUALITY.done = true; if (qs) qs.value = saved; applyQuality(saved);
   } else {
-    if (qs) qs.value = 'auto';
-    QUALITY.mode = 'auto'; applyQuality('high');
+    // 默认高画质（历史遗留的 auto/旧值也一律回落到高画质）
+    if (qs) qs.value = 'high';
+    QUALITY.mode = 'high'; QUALITY.done = true; applyQuality('high');
   }
+  syncQualitySeg();
   if (qs) qs.onchange = () => {
     const v = qs.value;
     localStorage.setItem('dt.quality', v);
@@ -4859,8 +5113,8 @@ const demo6State = { active: false, robots: [], group: null, bbox: null, plates:
 // 两台模拟机器人：先用发光占位块就位（进入透视不等 20MB 模型），模型到了再换上
 function spawnSimRobots(state, name, bbox, baseY, label) {
   const defs = [
-    { file: '/models/models/detail/medicine.glb', floor: 3, color: 0x54f0d0 },
-    { file: '/models/models/detail/meal.glb', floor: 4, color: 0xffb35c },
+    { file: '/models/models/detail/medicine.glb', floor: 3, color: 0x4dc3ff, name: '送药机器人M-01', badge: '在线·运行中', cls: 'run' },
+    { file: '/models/models/detail/meal.glb', floor: 4, color: 0xffb35c, name: '送餐机器人C-01', badge: '在线·空闲', cls: 'ok' },
   ];
   const h = floorInfoFor(name)?.h || 3.8;
   for (const def of defs) {
@@ -4874,21 +5128,34 @@ function spawnSimRobots(state, name, bbox, baseY, label) {
     );
     const ph = new THREE.Mesh(
       new THREE.BoxGeometry(0.62, 1.05, 0.62),
-      new THREE.MeshLambertMaterial({ color: def.color, transparent: true, opacity: 0.8, depthWrite: false }),
+      new THREE.MeshLambertMaterial({ color: def.color, transparent: true, opacity: 0.8, depthWrite: false, depthTest: false }),
     );
     ph.renderOrder = 269;
     g.add(ph);
     state.group.add(g);
     const bc = addBeacon(g, def.floor + 'F');
-    for (const o of [bc.beam, bc.ring, bc.glow, bc.tag]) {
+    // 透视模式：不要头顶聚光灯和楼层标签，改用跟随信息窗
+    bc.beam.visible = false;
+    bc.tag.visible = false;
+    for (const o of [bc.ring, bc.glow]) {
       if (o?.material) { o.material.depthTest = false; o.renderOrder = 280; }
     }
+    const win = makeSimInfoWindow(state, def, g, name);
     const trail = makeTrail(def.color);
     state.group.add(trail.line, trail.dots);
+    // 计划路线（绿色虚线，约未来 10 米，按 CAD 墙体栅格 A* 生成）
+    const plan = new THREE.Line(
+      new THREE.BufferGeometry(),
+      new THREE.LineDashedMaterial({ color: 0x4cd98a, dashSize: 0.5, gapSize: 0.4, transparent: true, opacity: 0.9, depthTest: false }),
+    );
+    plan.renderOrder = 262;
+    plan.frustumCulled = false;
+    state.group.add(plan);
     const margin = Math.min(2, Math.max(0.5, (bbox.max.x - bbox.min.x) / 4));
     const marginZ = Math.min(2, Math.max(0.5, (bbox.max.z - bbox.min.z) / 4));
     const robot = {
-      obj: g, y, floorY, floor: def.floor, beacon: bc, trail,
+      obj: g, y, floorY, floor: def.floor, beacon: bc, trail, win, plan, name: def.name,
+      building: name, grid: null, gridInit: false, path: null, pi: 0,
       minX: bbox.min.x + margin, maxX: bbox.max.x - margin,
       minZ: bbox.min.z + marginZ, maxZ: bbox.max.z - marginZ,
       wp: null, speed: 0.45 + Math.random() * 0.2, wait: 0,
@@ -5106,8 +5373,7 @@ async function startFocusDemo(name, state) {
   stopCruise();
   if (!realBuildings.get(name)) { console.warn(tag, `精模中未找到 ${name}`); return; }
   const btn = $(FOCUS_BTN[name]);
-  btn.classList.add('on');
-  btn.textContent = `退出 ${name} 模拟`;
+  if (btn) { btn.classList.add('on'); btn.textContent = `退出 ${name} 模拟`; }
   state.active = true;
   setDemoBack(true);
   openFloorPlan(name);
@@ -5142,14 +5408,14 @@ async function startFocusDemo(name, state) {
   pendingDemoLoads++;
   syncCruiseButtons();
   try {
-    await spawnSimRobots(state, name, bbox, bbox.min.y, `${name}模拟`);
+    if (showSimRobots) await spawnSimRobots(state, name, bbox, bbox.min.y, `${name}模拟`);
     await loadDemoCad(name);
     await spawnFocusElevator(state, name);
   } finally {
     pendingDemoLoads--;
     syncCruiseButtons();
   }
-  liveGroup.visible = $('tg-live').checked;
+  liveGroup.visible = true;
   upgradeLiveMarkers(name);
   // 相机：先给整栋，选层后由 focusFloor 切顶并压到 55° 俯视
   focusWhole(state);
@@ -5157,14 +5423,89 @@ async function startFocusDemo(name, state) {
   console.log(tag, '透视白膜 + 楼层板已应用');
 }
 
+// 模拟机器人开关（默认关闭）：进入透视只显示真实数据（CAD/电梯），开关打开才生成模拟机器人
+let showSimRobots = false;
+function removeSimRobots(state) {
+  for (const r of state.robots) {
+    const i = BEACONS.indexOf(r.beacon);
+    if (i >= 0) BEACONS.splice(i, 1);
+    if (r.plan) { state.group.remove(r.plan); r.plan.geometry.dispose(); r.plan.material.dispose(); }
+  }
+  for (const rec of [...simInfoEls]) {
+    if (rec.state === state) { rec.el.remove(); simInfoEls.delete(rec); }
+  }
+  state.robots = [];
+}
+function applySimRobots() {
+  for (const [st, name] of [[demo2State, '2号楼'], [demo6State, '6号楼']]) {
+    if (!st.active) continue;
+    if (showSimRobots && !st.robots.length) {
+      spawnSimRobots(st, name, st.bbox, st.bbox.min.y, `${name}模拟`);
+    } else if (!showSimRobots && st.robots.length) {
+      removeSimRobots(st);
+    }
+  }
+}
+// 总览 X 光模拟：建筑透明度 ≤ 80% 且「显示模拟机器人」打开时，在 2/6 号楼内生成模拟机器人，
+// 沿 CAD 墙体路径移动并穿透半透明楼体显示（与透视模式共用同一套生成/寻路逻辑）
+const xraySimState = { active: false, robots: [], group: null, plates: new Map(), selectedFloor: null, token: 0 };
+function stopXraySim() {
+  xraySimState.token++;
+  xraySimState.active = false;
+  removeSimRobots(xraySimState);
+  if (xraySimState.group) {
+    disposeDemoSubtree(xraySimState.group, '6号楼');
+    scene.remove(xraySimState.group);
+    xraySimState.group = null;
+  }
+}
+async function syncXraySim() {
+  const want = robotXray.on && showSimRobots;
+  if (want === xraySimState.active) return;
+  if (!want) { stopXraySim(); return; }
+  const st = xraySimState;
+  st.active = true;
+  const token = ++st.token;
+  st.group = new THREE.Group();
+  scene.add(st.group);
+  for (const name of ['2号楼', '6号楼']) {
+    // 精模与中控楼层目录就绪后才有层高 / CAD 配准
+    const t0 = Date.now();
+    while (!(realBuildings.get(name) && floorInfoFor(name)) && Date.now() - t0 < 20000) {
+      await new Promise((r) => setTimeout(r, 500));
+      if (token !== st.token) return;
+    }
+    const node = realBuildings.get(name);
+    if (!node) continue;
+    const calibrated = floorInfoFor(name) ? await calibrateBuilding(name) : null;
+    if (token !== st.token) return;
+    const bbox = new THREE.Box3().setFromObject(node);
+    const before = st.robots.length;
+    spawnSimRobots(st, name, bbox, bbox.min.y, `${name}总览模拟`);
+    // 未配准时不建寻路栅格（否则错误轴向会被缓存进 floorGrids），退回楼体范围内漫游
+    if (!calibrated) for (let i = before; i < st.robots.length; i++) st.robots[i].gridInit = true;
+  }
+}
+$('tg-sim').addEventListener('change', () => {
+  showSimRobots = $('tg-sim').checked;
+  applySimRobots();
+  syncXraySim();
+  if (fpState.building) fpDraw(false);
+});
+// 点击头部元杰 logo：退出透视/巡航，返回初始总览视角
+$('logo-home-btn').onclick = () => {
+  if (demo2State.active) stopFocusDemo(demo2State);
+  if (demo6State.active) stopFocusDemo(demo6State);
+  if (overviewCam) flyToPos(overviewCam.pos, overviewCam.look);
+};
+
 function stopFocusDemo(state) {
   if (!state.active) return;
   const name = state === demo6State ? '6号楼' : '2号楼';
   state.active = false;
   exitDemo2Focus();
   setDemoBack(false);
-  for (const r of state.robots) { const i = BEACONS.indexOf(r.beacon); if (i >= 0) BEACONS.splice(i, 1); }
-  state.robots = [];
+  removeSimRobots(state);
   state.bbox = null;
   if (state.source) { state.source.visible = true; state.source = null; }
   if (state.signGroup) { state.signGroup.visible = true; state.signGroup = null; }
@@ -5184,17 +5525,14 @@ function stopFocusDemo(state) {
   state.frames?.clear();
   state.selectedFloor = null;
   state.elevator = null;
-  liveGroup.visible = false;
+  liveGroup.visible = robotXray.on; // 总览 X 光模式下真机组保持可见
   refreshLiveMarkers();   // 退出后解除按层过滤
   closeFloorPlan();
   const btn = $(FOCUS_BTN[name]);
-  btn.classList.remove('on');
-  btn.textContent = `透视 ${name}（双机模拟）`;
+  if (btn) { btn.classList.remove('on'); btn.textContent = `透视 ${name}（双机模拟）`; }
   if (overviewCam) flyToPos(overviewCam.pos, overviewCam.look);
 }
 
-$('demo6-btn').onclick = () => (demo6State.active ? stopFocusDemo(demo6State) : startFocusDemo('6号楼', demo6State));
-$('demo2-btn').onclick = () => (demo2State.active ? stopFocusDemo(demo2State) : startFocusDemo('2号楼', demo2State));
 // 舞台底图：中心亮、边缘渐隐的网格 + 环，一次画进贴图；方形边界用 destination-in 抹掉，
 // 否则暗场里能看到一块明显的方形底板
 function focusStageTexture(size = 1024) {
@@ -5316,6 +5654,7 @@ function enterDemo2Focus(bbox, state = demo2State) {
   };
   focusState.saved = saved;
   focusState.active = true;
+  syncRobotXray(); // 透视模式内恢复普通深度渲染，总览 X 光关闭
   focusState.center = bbox.getCenter(new THREE.Vector3());
   for (const [g] of saved.groups) g.visible = false;
   if (scene.background) scene.background.set(0x050b14);
@@ -5377,6 +5716,7 @@ function exitDemo2Focus() {
   for (const h of calibHuds) h.style.display = '';
   updateSun();
   updateSkyFog();
+  syncRobotXray(); // 回到总览：透明度 < 80% 时重新打开 X 光显示楼内真机
 }
 
 function addFloorPlate(n, y, loop, bbox, replace = false, state = demo2State) {
@@ -5481,27 +5821,181 @@ function selectFloor(n, state = demo2State) {
   if (cur) cur.textContent = whole ? '整栋' : '当前 ' + n + 'F';
   for (const r of state.robots) {
     const on = whole || r.floor === n;
-    if (r.trail) {
-      const lo = r.trail.line.material, po = r.trail.dots.material;
-      if (lo.userData._base === undefined) lo.userData._base = lo.opacity;
-      if (po.userData._base === undefined) po.userData._base = po.opacity;
-      lo.opacity = on ? lo.userData._base : 0.14;
-      po.opacity = on ? po.userData._base : 0.12;
-    }
-    r.obj.traverse((o) => {
-      if (!o.isMesh || !o.material) return;
-      const mats = Array.isArray(o.material) ? o.material : [o.material];
-      for (const m of mats) {
-        if (m.userData._base === undefined) m.userData._base = m.opacity;
-        m.transparent = true;
-        m.opacity = on ? m.userData._base : Math.min(0.2, m.userData._base * 0.32);
+    // 选层时其它层的机器人直接不可见（含轨迹/计划线/光环/信息窗，信息窗在 updateSimInfoWindows 里同步）
+    r.obj.visible = on;
+    if (r.trail) { r.trail.line.visible = on; r.trail.dots.visible = on; }
+    if (r.plan) r.plan.visible = on;
+  }
+}
+
+// ---------- 模拟机器人路径规划：按 CAD 墙体栅格 A*，计划线（绿色虚线）取未来约 10 米 ----------
+const floorGrids = new Map();
+async function ensureFloorGrid(building, floorN) {
+  const key = building + '/' + floorN;
+  if (floorGrids.has(key)) return floorGrids.get(key);
+  floorGrids.set(key, null);
+  let grid = null;
+  try {
+    const plan = await cadPlanFor(building, floorN);
+    if (plan && plan.segs && plan.segs.length) {
+      const frame = floorFrame(building, floorN, plan);
+      if (frame) {
+        const segs = [];
+        for (const [x1, y1, x2, y2] of plan.segs) {
+          const a = frame.toWorld(x1, y1), b = frame.toWorld(x2, y2);
+          if ([...a, ...b].every(Number.isFinite)) segs.push([a[0], a[1], b[0], b[1]]);
+        }
+        if (segs.length) grid = buildWallGrid(segs);
       }
-    });
-    for (const o of [r.beacon.beam, r.beacon.ring, r.beacon.glow, r.beacon.tag]) {
-      if (!o?.material) continue;
-      if (o.material.userData._base === undefined) o.material.userData._base = o.material.opacity;
-      o.material.opacity = on ? o.material.userData._base : Math.min(0.18, o.material.userData._base * 0.3);
     }
+  } catch (_) { /* 网格不可用：退回随机漫游 */ }
+  floorGrids.set(key, grid);
+  return grid;
+}
+function buildWallGrid(segs) {
+  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  for (const [ax, az, bx, bz] of segs) {
+    minX = Math.min(minX, ax, bx); maxX = Math.max(maxX, ax, bx);
+    minZ = Math.min(minZ, az, bz); maxZ = Math.max(maxZ, az, bz);
+  }
+  const pad = 0.4, cell = 0.6;
+  minX -= pad; maxX += pad; minZ -= pad; maxZ += pad;
+  const nx = Math.max(2, Math.ceil((maxX - minX) / cell));
+  const nz = Math.max(2, Math.ceil((maxZ - minZ) / cell));
+  if (nx * nz > 20000) return null;
+  const blocked = new Uint8Array(nx * nz);
+  const half = cell * 0.72;
+  for (const [ax, az, bx, bz] of segs) {
+    const steps = Math.ceil(Math.hypot(bx - ax, bz - az) / (cell * 0.5));
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const px = ax + (bx - ax) * t, pz = az + (bz - az) * t;
+      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+        const gx = Math.floor((px + dx * half - minX) / cell);
+        const gz = Math.floor((pz + dz * half - minZ) / cell);
+        if (gx >= 0 && gz >= 0 && gx < nx && gz < nz) blocked[gz * nx + gx] = 1;
+      }
+    }
+  }
+  // 连通域：机器人只在最大的可通行区域（走廊网络）里活动，避免被出生点所在的封闭房间困住
+  const comp = new Int32Array(nx * nz).fill(-1);
+  let main = -1, mainSize = 0, nComp = 0;
+  const stack = [];
+  for (let i = 0; i < comp.length; i++) {
+    if (blocked[i] || comp[i] >= 0) continue;
+    let size = 0;
+    comp[i] = nComp; stack.push(i);
+    while (stack.length) {
+      const cur = stack.pop();
+      size++;
+      const cx = cur % nx, cz = (cur / nx) | 0;
+      for (const [ok, ni] of [[cx > 0, cur - 1], [cx < nx - 1, cur + 1], [cz > 0, cur - nx], [cz < nz - 1, cur + nx]]) {
+        if (ok && !blocked[ni] && comp[ni] < 0) { comp[ni] = nComp; stack.push(ni); }
+      }
+    }
+    if (size > mainSize) { mainSize = size; main = nComp; }
+    nComp++;
+  }
+  return {
+    nx, nz, blocked, comp, main,
+    cellOf: (x, z) => {
+      const gx = Math.max(0, Math.min(nx - 1, Math.floor((x - minX) / cell)));
+      const gz = Math.max(0, Math.min(nz - 1, Math.floor((z - minZ) / cell)));
+      return gz * nx + gx;
+    },
+    cellCenter: (i) => [minX + (i % nx + 0.5) * cell, minZ + (((i / nx) | 0) + 0.5) * cell],
+  };
+}
+// 出生点不在主通行区（落在封闭房间 / 墙里）时，挪到最近的主通行区格子
+function snapToMainArea(r, grid) {
+  const start = grid.cellOf(r.obj.position.x, r.obj.position.z);
+  if (grid.main < 0 || grid.comp[start] === grid.main) return;
+  const sx = start % grid.nx, sz = (start / grid.nx) | 0;
+  let best = -1, bestD = Infinity;
+  for (let i = 0; i < grid.comp.length; i++) {
+    if (grid.comp[i] !== grid.main) continue;
+    const d = Math.hypot((i % grid.nx) - sx, ((i / grid.nx) | 0) - sz);
+    if (d < bestD) { bestD = d; best = i; }
+  }
+  if (best < 0) return;
+  const [x, z] = grid.cellCenter(best);
+  r.obj.position.x = x;
+  r.obj.position.z = z;
+  if (r.trail) { r.trail.count = 0; r.trail.lastX = NaN; r.trail.lastZ = NaN; }
+}
+function astarGrid(g, s, t) {
+  const N = g.nx * g.nz;
+  const prev = new Int32Array(N).fill(-1);
+  const dist = new Float64Array(N).fill(Infinity);
+  const heap = [];
+  const push = (f, i) => { heap.push([f, i]); let c = heap.length - 1; while (c > 0) { const p = (c - 1) >> 1; if (heap[p][0] <= heap[c][0]) break; const tmp = heap[p]; heap[p] = heap[c]; heap[c] = tmp; c = p; } };
+  const pop = () => { const top = heap[0]; const last = heap.pop(); if (heap.length) { heap[0] = last; let c = 0; for (;;) { const l = c * 2 + 1, r = l + 1; let m = c; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === c) break; const tmp = heap[m]; heap[m] = heap[c]; heap[c] = tmp; c = m; } } return top; };
+  const heur = (i) => { const x = i % g.nx, z = (i / g.nx) | 0; const gx = t % g.nx, gz = (t / g.nx) | 0; return Math.hypot(x - gx, z - gz); };
+  dist[s] = 0;
+  push(heur(s), s);
+  while (heap.length) {
+    const [, cur] = pop();
+    if (cur === t) break;
+    const cx = cur % g.nx, cz = (cur / g.nx) | 0;
+    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+      if (!dx && !dz) continue;
+      const nx2 = cx + dx, nz2 = cz + dz;
+      if (nx2 < 0 || nz2 < 0 || nx2 >= g.nx || nz2 >= g.nz) continue;
+      const ni = nz2 * g.nx + nx2;
+      if (g.blocked[ni]) continue;
+      if (dx && dz && (g.blocked[nz2 * g.nx + cx] || g.blocked[cz * g.nx + nx2])) continue;
+      const nd = dist[cur] + (dx && dz ? 1.4142 : 1);
+      if (nd < dist[ni]) { dist[ni] = nd; prev[ni] = cur; push(nd + heur(ni), ni); }
+    }
+  }
+  if (s !== t && prev[t] === -1) return null;
+  const path = [t];
+  let c = t;
+  while (c !== s) { c = prev[c]; path.push(c); }
+  path.reverse();
+  return path;
+}
+function rebuildPlanLine(r) {
+  const pts = [r.obj.position.x, r.floorY + 0.35, r.obj.position.z];
+  for (let i = r.pi; i < r.path.length; i++) pts.push(r.path[i][0], r.floorY + 0.35, r.path[i][1]);
+  const geo = r.plan.geometry;
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+  geo.computeBoundingSphere();
+  r.plan.computeLineDistances();
+}
+function planRobotPath(r, grid) {
+  let start = grid.cellOf(r.obj.position.x, r.obj.position.z);
+  if (grid.blocked[start]) {
+    for (let rad = 1; rad <= 5 && grid.blocked[start]; rad++) {
+      outer: for (let dz = -rad; dz <= rad; dz++) for (let dx = -rad; dx <= rad; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dz)) !== rad) continue;
+        const gx = (start % grid.nx) + dx, gz = ((start / grid.nx) | 0) + dz;
+        if (gx < 0 || gz < 0 || gx >= grid.nx || gz >= grid.nz) continue;
+        const ni = gz * grid.nx + gx;
+        if (!grid.blocked[ni]) { start = ni; break outer; }
+      }
+    }
+  }
+  if (grid.blocked[start]) return;
+  for (let tries = 0; tries < 8; tries++) {
+    const ang = Math.random() * Math.PI * 2;
+    const d = 8 + Math.random() * 7;
+    const gi = grid.cellOf(r.obj.position.x + Math.cos(ang) * d, r.obj.position.z + Math.sin(ang) * d);
+    if (grid.blocked[gi] || grid.comp[gi] !== grid.comp[start]) continue;
+    const cells = astarGrid(grid, start, gi);
+    if (!cells || cells.length < 2) continue;
+    const pts = [[r.obj.position.x, r.obj.position.z]];
+    let acc = 0;
+    for (let i = 1; i < cells.length; i++) {
+      const [x, z] = grid.cellCenter(cells[i]);
+      acc += Math.hypot(x - pts[pts.length - 1][0], z - pts[pts.length - 1][1]);
+      pts.push([x, z]);
+      if (acc >= 10) break;
+    }
+    if (pts.length < 2) continue;
+    r.path = pts; r.pi = 1;
+    rebuildPlanLine(r);
+    return;
   }
 }
 
@@ -5509,24 +6003,40 @@ function stepSimRobots(state, dt) {
   if (!state.active) return;
   for (const r of state.robots) {
     pushTrail(r);
-    if (!r.wp) r.wp = { x: r.obj.position.x, z: r.obj.position.z };
-    const dx = r.wp.x - r.obj.position.x, dz = r.wp.z - r.obj.position.z;
-    const dist = Math.hypot(dx, dz);
-    if (dist < 0.5) {
-      r.wait -= dt;
-      if (r.wait <= 0) {
-        r.wp = {
-          x: r.minX + Math.random() * Math.max(0.5, r.maxX - r.minX),
-          z: r.minZ + Math.random() * Math.max(0.5, r.maxZ - r.minZ),
-        };
-        r.wait = 2 + Math.random() * 5;
-      }
-      continue;
+    if (!r.gridInit) {
+      r.gridInit = true;
+      ensureFloorGrid(r.building, r.floor).then((grid) => { if (grid) snapToMainArea(r, grid); r.grid = grid; });
     }
-    const step = Math.min(r.speed * dt, dist);
-    r.obj.position.x += (dx / dist) * step;
-    r.obj.position.z += (dz / dist) * step;
-    r.obj.rotation.y = Math.atan2(dx, dz);
+    if (r.grid && (!r.path || !r.path.length)) planRobotPath(r, r.grid);
+    if (r.path && r.path.length) {
+      const t = r.path[r.pi];
+      const dx = t[0] - r.obj.position.x, dz = t[1] - r.obj.position.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist < 0.4) {
+        r.pi++;
+        if (r.pi >= r.path.length) { r.path = null; }
+        else rebuildPlanLine(r);
+      } else {
+        const step = Math.min(r.speed * dt, dist);
+        r.obj.position.x += (dx / dist) * step;
+        r.obj.position.z += (dz / dist) * step;
+        const pos = r.plan.geometry.attributes.position;
+        pos.setXYZ(0, r.obj.position.x, r.floorY + 0.35, r.obj.position.z);
+        pos.needsUpdate = true;
+      }
+    } else if (!r.grid) {
+      // 网格未就绪（CAD 还没加载完）时的小幅兜底移动
+      if (!r.wp) r.wp = { x: r.minX + Math.random() * Math.max(0.5, r.maxX - r.minX), z: r.minZ + Math.random() * Math.max(0.5, r.maxZ - r.minZ) };
+      const dx = r.wp.x - r.obj.position.x, dz = r.wp.z - r.obj.position.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist < 0.5) { r.wp = null; }
+      else {
+        const step = Math.min(r.speed * dt, dist);
+        r.obj.position.x += (dx / dist) * step;
+        r.obj.position.z += (dz / dist) * step;
+      }
+    }
+    r.obj.rotation.y = Math.atan2(r.path && r.path.length ? r.path[r.pi][0] - r.obj.position.x : 0, r.path && r.path.length ? r.path[r.pi][1] - r.obj.position.z : 1);
   }
   const sel = state.plates.get(state.selectedFloor);
   if (sel) {
@@ -5536,6 +6046,79 @@ function stepSimRobots(state, dt) {
   }
 }
 
+// 透视模式：机器人跟随信息窗（DOM 卡片，每帧投影定位；替代头顶聚光灯与楼层标签）
+const simInfoEls = new Set();
+function makeSimInfoWindow(state, def, g, buildingName) {
+  const batt = 18 + ((def.file.length * 131 + def.floor * 17) % 79);
+  const el = document.createElement('div');
+  el.className = 'sim-info';
+  const head = document.createElement('div'); head.className = 'si-head';
+  const nm = document.createElement('span'); nm.className = 'si-name'; nm.textContent = def.name;
+  const bd = document.createElement('span'); bd.className = 'si-badge ' + def.cls; bd.textContent = def.badge;
+  head.append(nm, bd);
+  const row = document.createElement('div'); row.className = 'si-row';
+  const loc = document.createElement('span'); loc.className = 'si-loc'; loc.textContent = buildingName + '·' + def.floor + 'F';
+  const bt = document.createElement('span'); bt.className = 'si-batt'; bt.textContent = '电量' + batt + '%';
+  row.append(loc, bt);
+  el.append(head, row);
+  document.body.appendChild(el);
+  const rec = { el, g, floor: def.floor, state };
+  simInfoEls.add(rec);
+  return rec;
+}
+const _simProj = new THREE.Vector3();
+// 真机信息窗：跟随标记本体，按楼栋/楼层过滤与真机可见性完全一致（不伪造数据，电量可空显示 --）
+const liveInfoEls = new Map();
+function makeLiveInfoWindow(mk, rid) {
+  const el = document.createElement('div');
+  el.className = 'sim-info';
+  const head = document.createElement('div'); head.className = 'si-head';
+  const nm = document.createElement('span'); nm.className = 'si-name';
+  const bd = document.createElement('span'); bd.className = 'si-badge run';
+  head.append(nm, bd);
+  const row = document.createElement('div'); row.className = 'si-row';
+  const loc = document.createElement('span'); loc.className = 'si-loc';
+  const bt = document.createElement('span'); bt.className = 'si-batt';
+  row.append(loc, bt);
+  el.append(head, row);
+  document.body.appendChild(el);
+  const rec = { el, mk, nm, bd, loc, bt, rid };
+  liveInfoEls.set(rid, rec);
+  return rec;
+}
+function refreshLiveInfoWindow(rec) {
+  const r = liveState.robots.get(rec.rid);
+  if (!r) return;
+  rec.nm.textContent = r.name || ('机器人 ' + rec.rid);
+  const online = (r.state || {}).onlineStatus === 'online';
+  rec.bd.textContent = robotStatusText(r);
+  rec.bd.className = 'si-badge ' + (online ? ((r.state || {}).operationStatus === 'busy' ? 'run' : 'ok') : 'off');
+  rec.loc.textContent = robotLocText(r) || '未定位';
+  const batt = robotBattery(r);
+  rec.bt.textContent = batt == null ? '电量--' : '电量' + batt + '%';
+}
+function updateSimInfoWindows() {
+  for (const rec of simInfoEls) {
+    if (!rec.g.visible) { rec.el.style.display = 'none'; continue; }
+    _simProj.copy(rec.g.position); _simProj.y += 2.6;
+    _simProj.project(camera);
+    if (_simProj.z > 1) { rec.el.style.display = 'none'; continue; }
+    rec.el.style.display = 'block';
+    rec.el.style.left = ((_simProj.x * 0.5 + 0.5) * window.innerWidth) + 'px';
+    rec.el.style.top = ((0.5 - _simProj.y * 0.5) * window.innerHeight) + 'px';
+  }
+  for (const rec of liveInfoEls.values()) {
+    const g = rec.mk.obj;
+    if (!g.visible) { rec.el.style.display = 'none'; continue; }
+    refreshLiveInfoWindow(rec);
+    _simProj.copy(g.position); _simProj.y += 2.6;
+    _simProj.project(camera);
+    if (_simProj.z > 1) { rec.el.style.display = 'none'; continue; }
+    rec.el.style.display = 'block';
+    rec.el.style.left = ((_simProj.x * 0.5 + 0.5) * window.innerWidth) + 'px';
+    rec.el.style.top = ((0.5 - _simProj.y * 0.5) * window.innerHeight) + 'px';
+  }
+}
 function makeTrail(color) {
   const max = 140;
   const geom = new THREE.BufferGeometry();
@@ -5813,9 +6396,9 @@ function fpCollectRobots() {
   const out = [];
   const bname = fpState.building;
   if (bname === '6号楼') {
-    demo6State.robots.forEach((r, i) => out.push({ x: r.obj.position.x, z: r.obj.position.z, y: r.obj.position.y, floor: r.floor, label: '机器人 ' + (i + 1), kind: 'sim' }));
+    demo6State.robots.forEach((r) => out.push({ x: r.obj.position.x, z: r.obj.position.z, y: r.obj.position.y, floor: r.floor, label: r.name ? '模拟·' + r.name : '模拟机器人', kind: 'sim' }));
   } else if (bname === '2号楼') {
-    demo2State.robots.forEach((r, i) => out.push({ x: r.obj.position.x, z: r.obj.position.z, y: r.obj.position.y, floor: r.floor, label: '机器人 ' + (i + 1), kind: 'sim' }));
+    demo2State.robots.forEach((r) => out.push({ x: r.obj.position.x, z: r.obj.position.z, y: r.obj.position.y, floor: r.floor, label: r.name ? '模拟·' + r.name : '模拟机器人', kind: 'sim' }));
   }
   for (const [rid, mk] of liveMarkers) {
     if (!mk.obj.visible) continue;
@@ -5934,6 +6517,12 @@ function fpDraw(force) {
     flEl.textContent = r.floor + 'F';
     row.appendChild(dot);
     row.appendChild(nm);
+    if (r.kind === 'sim') {
+      const tag = document.createElement('span');
+      tag.className = 'sim-tag';
+      tag.textContent = '模拟';
+      row.appendChild(tag);
+    }
     row.appendChild(flEl);
     row.onclick = () => fpFly(r);
     listEl.appendChild(row);
@@ -5968,6 +6557,7 @@ window.__dt = {
   get liveMarkers() { return liveMarkers; },
   get demo2State() { return demo2State; },
   get demo6State() { return demo6State; },
+  get xraySimState() { return xraySimState; },
   cadPlanFor, floorInfoFor, modelBandFrame, floorFrame, calibrateBuilding, FLOOR_FIT,
   liveFloorFrame, cadPlanSync, stableBand, prepareShell, focusVeil,
   refreshLiveMarkers, buildingTransformFor,
@@ -5979,7 +6569,7 @@ window.__dt = {
     updateSkyFog();
     updateCloudLook();
     const night = THREE.MathUtils.clamp(-sunElvAt(timeState.hour) * 2.2, 0, 1);
-    for (const m of cityMats) m.emissiveIntensity = night * (m.userData.nightGain || 1);
+    for (const m of cityMats) m.emissiveIntensity = (m.userData.emissiveBase || 0) + night * (m.userData.nightGain || 1);
     if (aviationMat) aviationMat.opacity = night * 0.8;
     if (lampMat) lampMat.emissiveIntensity = 0.06 + night * 3.2;
     if (lampGlowMat) lampGlowMat.opacity = night * 0.78;
@@ -6035,9 +6625,9 @@ $('fp-canvas').onclick = (e) => {
   }
 };
 
-// 记住左侧视图开关：刷新后保持上次的选择（整体/设备/机器人/周边/底图）
-const VIEW_KEYS = ['tg-real', 'tg-tex', 'tg-dev', 'tg-live', 'tg-water', 'tg-road', 'tg-viaduct', 'tg-green', 'tg-bridge', 'tg-landmark', 'tg-poi', 'tg-surround', 'tg-map'];
-const VIEW_ORDER = ['tg-tex', 'tg-dev', 'tg-live', 'tg-water', 'tg-road', 'tg-viaduct', 'tg-green', 'tg-bridge', 'tg-landmark', 'tg-poi', 'tg-surround', 'tg-map', 'tg-real'];
+// 记住左侧视图开关：刷新后保持上次的选择（整体/周边/底图）
+const VIEW_KEYS = ['tg-real', 'tg-tex', 'tg-water', 'tg-road', 'tg-viaduct', 'tg-green', 'tg-bridge', 'tg-landmark', 'tg-poi', 'tg-surround', 'tg-map'];
+const VIEW_ORDER = ['tg-tex', 'tg-water', 'tg-road', 'tg-viaduct', 'tg-green', 'tg-bridge', 'tg-landmark', 'tg-poi', 'tg-surround', 'tg-map', 'tg-real'];
 document.querySelector('.toggles')?.addEventListener('change', (e) => {
   if (!e.target.id || !VIEW_KEYS.includes(e.target.id)) return;
   const state = {};
@@ -6519,7 +7109,7 @@ function animate() {
   updateSun();
   {
     const night = THREE.MathUtils.clamp(-sunElvAt(timeState.hour) * 2.2, 0, 1);
-    for (const m of cityMats) m.emissiveIntensity = night * (m.userData.nightGain || 1);
+    for (const m of cityMats) m.emissiveIntensity = (m.userData.emissiveBase || 0) + night * (m.userData.nightGain || 1);
     if (aviationMat) aviationMat.opacity = night * (0.35 + 0.65 * (0.5 + 0.5 * Math.sin(elapsed * 3.1)));
     if (lampMat) lampMat.emissiveIntensity = 0.06 + night * 3.2;
     if (lampGlowMat) lampGlowMat.opacity = night * 0.78;
@@ -6553,6 +7143,8 @@ function animate() {
   }
   stepSimRobots(demo6State, dt);
   stepSimRobots(demo2State, dt);
+  stepSimRobots(xraySimState, dt);
+  updateSimInfoWindows();
   updateFocusElevator(demo6State, dt);
   holoMat.uniforms.uTime.value = elapsed;
   for (const b of BEACONS) {
@@ -6598,7 +7190,16 @@ function animate() {
 }
 animate();
 
+// 顶部横幅按 1920px 设计稿等比缩放：小屏整体缩小，logo 与三个按钮保持完整可见
+function syncTopbarScale() {
+  const inner = document.querySelector('.tb-inner');
+  if (!inner) return;
+  const s = Math.min(1, window.innerWidth / 1920);
+  inner.style.transform = `translateX(-50%) scale(${s})`;
+}
+syncTopbarScale();
 window.addEventListener('resize', () => {
+  syncTopbarScale();
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);

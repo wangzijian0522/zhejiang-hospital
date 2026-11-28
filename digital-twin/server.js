@@ -28,6 +28,37 @@ const MIME = {
 
 const RELAY_HINT = '中控凭证未配置：把 twin-relay.credentials.json 放到 digital-twin/ 目录，或设置环境变量 TWIN_CLIENT_ID/TWIN_CLIENT_SECRET/TWIN_ACCESS_KEY_ID/TWIN_ACCESS_KEY_SECRET，重启服务。';
 
+// 任务统计代理：GET /twin/statistics?startTime=..&endTime=..&granularity=day|hour
+function handleTwinStatistics(req, res, twinRelay) {
+  if (req.url.split('?')[0] !== '/twin/statistics') return false;
+  if (!twinRelay || twinRelay.configured === false || typeof twinRelay.getStatistics !== 'function') {
+    res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end(RELAY_HINT);
+    return true;
+  }
+  const q = new URLSearchParams(req.url.split('?')[1] || '');
+  const startTime = q.get('startTime');
+  const endTime = q.get('endTime');
+  const granularity = q.get('granularity') === 'hour' ? 'hour' : 'day';
+  if (!startTime || !endTime) {
+    res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('missing startTime/endTime (ISO 带时区)');
+    return true;
+  }
+  twinRelay.getStatistics({ startTime, endTime, granularity })
+    .then((json) => {
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-cache' });
+      res.end(JSON.stringify(json));
+    })
+    .catch((e) => {
+      // 429/503 按上游状态透传；其余统一 502
+      const status = e.status === 429 || e.status === 503 ? e.status : 502;
+      res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-cache' });
+      res.end(JSON.stringify({ code: -1, msg: e.message, upstream: e.body ? JSON.stringify(e.body).slice(0, 300) : null }));
+    });
+  return true;
+}
+
 function handleTwinResource(req, res, twinRelay) {
   if (req.url.split('?')[0] !== '/twin-resource') return false;
   if (!twinRelay || twinRelay.configured === false || typeof twinRelay.getResource !== 'function') {
@@ -154,6 +185,7 @@ function serveStatic(req, res, file, urlPath, st) {
 
 const server = http.createServer((req, res) => {
   if (handleTwinResource(req, res, twinRelay)) return;
+  if (handleTwinStatistics(req, res, twinRelay)) return;
   let urlPath = decodeURIComponent(req.url.split('?')[0]);
   // 天地图瓦片代理：/tdt/{layerSet}/{z}/{x}/{y}
   const tdtMatch = urlPath.match(BITMAP_URL);
