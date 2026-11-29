@@ -967,14 +967,6 @@ function setWeather(mode) {
 function updateSkyFog() {
   // Unity 模式下背景交给底层渲染器，这里不能再去写 scene.background（已置 null）
   if (UNITY.on) {
-    if (xrayAll) {
-      // 全局透视：暗场 + 收雾，楼体半透明时才看得清里面的机器人和轨迹
-      if (scene.background) scene.background.set(0x050b14);
-      scene.fog.color.set(0x050b14);
-      scene.fog.near = 120;
-      scene.fog.far = 1100;
-      return;
-    }
     scene.fog.color.set(0x000000);
     scene.fog.near = 9000;
     scene.fog.far = 20000;
@@ -2352,43 +2344,54 @@ function syncOpacity() {
 }
 // 全局透视（Unity 打底时）：Unity 的楼是不透明的，看不到楼内。
 // 打开时临时切回自有精模渲染，楼栋统一半透明 + 机器人/轨迹按 X 光画序画在最上层。
-let xrayAll = false, xraySimWasOn = false, xrayCitySaved = null;
-const XRAY_OPACITY = 32; // 32% 才真的能看穿楼体；70% 只能算"半透明"
-function setXrayAll(on) {
+let xrayAll = false, xraySimWasOn = false;
+const XRAY_OPACITY = 0.15; // 0~1，Unity 侧材质透明度；0.15 能看穿楼体又保留轮廓
+function sendUnity(obj, method, arg) {
+  if (!UNITY.ready || !UNITY.instance) return;
+  try { UNITY.instance.SendMessage(obj, method, arg); } catch (e) { /* 实例销毁中 */ }
+}
+// 全局透视：Unity 端一次性把 10 栋楼都设为半透明（SelectAllBuildings），
+// 我们这边只关掉"只写深度"的遮挡层，让叠加的机器人/轨迹能透出来。渲染始终是 Unity 的。
+function setXrayAll(on, opacity) {
   if (!UNITY.on || on === xrayAll) return;
   xrayAll = on;
-  const layer = document.getElementById('unity-layer');
-  const vig = document.getElementById('unity-vignette');
   const simBox = $('tg-sim');
+  const op = opacity == null ? XRAY_OPACITY : opacity;
   if (on) {
-    unitySceneTake(false);          // 恢复自有世界（楼栋重新写颜色、天空/雾回来）
-    // 周边城市白模太亮会糊住画面，透视时先收起来，只留院区
-    xrayCitySaved = [[surroundGroup, surroundGroup?.visible], [mapGroup, mapGroup?.visible]];
-    for (const [g] of xrayCitySaved) if (g) g.visible = false;
-    layer.style.display = 'none';
-    vig.style.display = 'none';
-    // 没有真机在线时，楼里的机器人和轨迹就靠 2/6 号楼的模拟机器人，透视时自动打开
+    sendUnity('Main Camera', 'SelectAllBuildings');
+    sendUnity('Main Camera', 'SetBuildingOpacity', op);
+    setOccluderDepth(false);
+    // 没有真机在线时，楼里的运动和轨迹靠 2/6 号楼的模拟机器人，透视时自动打开
     xraySimWasOn = simBox.checked;
     if (!simBox.checked) { simBox.checked = true; simBox.dispatchEvent(new Event('change')); }
-    $('bld-opacity').value = XRAY_OPACITY;
+    $('bld-opacity').value = Math.round(op * 100);
   } else {
-    for (const [g, v] of xrayCitySaved || []) if (g) g.visible = v;
-    xrayCitySaved = null;
+    sendUnity('Main Camera', 'ClearBuilding');
+    sendUnity('Main Camera', 'SetBuildingOpacity', 0.35);
+    setOccluderDepth(true);
     if (!xraySimWasOn && simBox.checked) { simBox.checked = false; simBox.dispatchEvent(new Event('change')); }
     $('bld-opacity').value = 100;
-    unitySceneTake(true);           // 回到 Unity 打底
-    layer.style.display = 'block';
-    vig.style.display = 'block';
   }
-  syncOpacity();                    // 楼栋半透明 + 真机 X 光 + 2/6号楼模拟机器人
+  syncOpacity();                    // 自有渲染层（透视时隐藏）的透明度保持一致
   if (on) refreshLiveMarkers();
-  else { UNITY.lastPoseKey = null; pushUnityPose(true); }
   $('xray-top-btn').setAttribute('aria-pressed', String(on));
+}
+// 遮挡层开关：Unity 模式下我们的楼只写深度用来挡住机器人；透视时必须关掉
+function setOccluderDepth(on) {
+  for (const entry of UNITY.occluder) {
+    const m = entry[0];
+    m.depthWrite = on ? entry[2] !== false : false;
+  }
+  UNITY.occluderDepthOff = !on;
 }
 
 $('bld-opacity').addEventListener('input', () => {
-  // Unity 模式下拖这个滑杆等于开关全局透视
-  if (UNITY.on && (+$('bld-opacity').value < 100) !== xrayAll) setXrayAll(+$('bld-opacity').value < 100);
+  const v = +$('bld-opacity').value;
+  if (UNITY.on) {
+    if (v >= 100) { if (xrayAll) setXrayAll(false); }
+    else if (!xrayAll) setXrayAll(true, v / 100);            // 首次进入用当前值
+    else sendUnity('Main Camera', 'SetBuildingOpacity', v / 100); // 连续调节
+  }
   syncOpacity();
 });
 $('xray-top-btn').addEventListener('click', () => {
@@ -6308,7 +6311,7 @@ pickCanvas.addEventListener('pointermove', (e) => {
   else {
     const hit = pickBuildingAt(e.clientX, e.clientY);
     pickCanvas.style.cursor = hit ? 'pointer' : '';
-    if (UNITY.on) unityHover(hit);
+    if (UNITY.on && !xrayAll) unityHover(hit);
   }
 });
 // 指针移到面板/图表等覆盖层上时 canvas 收不到 pointermove，必须在这里清掉手型光标
@@ -6732,8 +6735,8 @@ const UNITY = {
   // 10 栋楼残差 ≤1.15 m，比例 0.99893（1:1），高度差 +0.11 m。
   // 用文档初始机位验证：反解回我们世界 (-18.0, 106.5, 168.0)，朝向 yaw 158.7°，
   // 正向变换回去正好等于文档的 {x:76.3, z:194.7, h:106.5, yaw:-172.678}，闭合。
-  calib: { s: 0.99893, rotDeg: -166.0052, x: 99.4372, z: 28.4734, y: 0.11 },
-  lastTimePush: 0, lastHour: -1, lastWeather: null,
+  calib: { s: 0.99893, rotDeg: -166.0052, x: 99.4372, z: 28.4734, y: 0.41 },
+  lastTimePush: 0, lastHour: -1, lastWeather: null, occluderDepthOff: false,
 };
 try {
   const c = JSON.parse(localStorage.getItem('dt.unity.calib.v2') || 'null');
@@ -6870,7 +6873,7 @@ function refreshUnityOccluders() {
       seen.add(m.uuid);
       UNITY.occluder.push([m, m.colorWrite, m.depthWrite]);
       m.colorWrite = false;
-      m.depthWrite = true; // 玻璃/贴片原本可能不写深度，不写就挡不住机器人
+      m.depthWrite = !UNITY.occluderDepthOff; // 透视时不写深度，机器人才能透出来
     }
   });
 }
@@ -6978,7 +6981,13 @@ async function enterUnity() {
 
 function exitUnity() {
   if (!UNITY.on) return;
-  if (xrayAll) { xrayAll = false; $('bld-opacity').value = 100; syncOpacity(); }
+  if (xrayAll) {
+    xrayAll = false;
+    sendUnity('Main Camera', 'ClearBuilding');
+    setOccluderDepth(true);
+    $('bld-opacity').value = 100;
+    syncOpacity();
+  }
   UNITY.on = false;
   document.getElementById('unity-layer').style.display = 'none';
   document.getElementById('unity-vignette').style.display = 'none';
@@ -7045,7 +7054,6 @@ function pushUnityWeather(force) {
 // 每帧调用：把当前机位推给 Unity（33ms 节流）
 function pumpUnity() {
   if (!UNITY.on) return;
-  if (xrayAll) return; // 全局透视时 Unity 层是隐藏的，不用再喂机位
   // 每秒兜底扫一次，接住异步补进来的景观/树
   const now = performance.now();
   // 前 90 秒盯着异步补进来的景观/树；之后场景稳定就不再每秒全树遍历
