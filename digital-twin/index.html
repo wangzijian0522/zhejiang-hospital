@@ -7,6 +7,11 @@
 <style>
   html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; font-family: "Microsoft YaHei", "PingFang SC", sans-serif; }
   #app { position: fixed; inset: 0; }
+  #fps-chip { position: fixed; right: 14px; bottom: 10px; z-index: 30; padding: 3px 10px; border-radius: 10px;
+    background: rgba(4,14,26,.66); border: 1px solid rgba(2,183,255,.25); color: #7fd0f0;
+    font: 11px/1.6 Menlo, monospace; letter-spacing: .5px; pointer-events: none; }
+  #fps-chip.warn { color: #ffd166; border-color: rgba(255,209,102,.45); }
+  #fps-chip.bad { color: #ff8a8a; border-color: rgba(255,138,138,.5); }
   #hint { position: fixed; bottom: 10px; left: 50%; transform: translateX(-50%); background: rgba(10,24,44,.78); color: #cfe4f2; font-size: 12px; padding: 5px 14px; border-radius: 14px; pointer-events: none; z-index: 30; }
   #demo-back { z-index: 56; }
   :root { --ac: #02b7ff; --ac2: #0289ff; --panel-bg: linear-gradient(180deg, rgba(6,18,36,.32), rgba(3,10,22,.4)); --panel-bd: rgba(2,183,255,.3); --txt: #e8f4ff; --sub: #8fb8d8; --dim: #5b7a95; }
@@ -403,6 +408,7 @@
     </div>
   </div>
 </div>
+<div id="fps-chip" title="当前渲染帧率（浏览器实测）">-- fps</div>
 <div id="hint">拖拽平移 · 滚轮缩放 · 中键旋转 · 单击楼栋进入透视 · 单击楼面选层</div>
 <button id="demo-back" style="display:none; position:fixed; top:70px; left:50%; transform:translateX(-50%); z-index:56; background:rgba(20,30,40,.85); color:#cfe0f2; border:1px solid rgba(0,229,255,.4); border-radius:18px; padding:7px 24px; font-size:13px; letter-spacing:2px; cursor:pointer;">← 返回总览</button>
 <div id="topbar">
@@ -7290,6 +7296,26 @@ function animate() {
   renderer.render(scene, camera);
 }
 animate();
+
+// 帧率指示：独立 rAF 计数（主线程被 Unity 占满时这个数会同步掉下来，正好反映真实体感）
+(function fpsMeter() {
+  const el = document.getElementById('fps-chip');
+  if (!el) return;
+  let n = 0, t0 = performance.now();
+  const tick = () => {
+    n++;
+    const now = performance.now();
+    if (now - t0 >= 1000) {
+      const fps = Math.round((n * 1000) / (now - t0));
+      el.textContent = fps + ' fps';
+      el.classList.toggle('warn', fps < 45 && fps >= 25);
+      el.classList.toggle('bad', fps < 25);
+      n = 0; t0 = now;
+    }
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+})();
 
 // 顶部横幅按 1920px 设计稿等比缩放：小屏整体缩小，logo 与三个按钮保持完整可见
 function syncTopbarScale() {
