@@ -138,6 +138,15 @@ function serveStatic(req, res, file, urlPath, st) {
     'Last-Modified': st.mtime.toUTCString(),
     'Vary': 'Accept-Encoding',
   };
+  // Unity WebGL 只有在「跨源隔离」下才能用 SharedArrayBuffer 起多线程：
+  // 需要 COOP/COEP 响应头，且 Build 必须用支持线程的 Unity 版本导出。
+  // 当前供应商包是 Unity 2020.2 单线程构建（framework.js 里没有 SharedArrayBuffer/pthread），
+  // 所以默认不开——COEP 会要求跨源图片带 CORP，会影响天地图瓦片。
+  // 换到线程版构建后：COOP_COEP=1 启动即可。
+  if (process.env.COOP_COEP === '1') {
+    headers['Cross-Origin-Opener-Policy'] = 'same-origin';
+    headers['Cross-Origin-Embedder-Policy'] = 'credentialless';
+  }
   if (req.headers['if-none-match'] === etag) {
     res.writeHead(304, headers);
     res.end();
