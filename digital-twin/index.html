@@ -15,7 +15,18 @@
   #panel { position: fixed; left: 50%; top: 50%; width: 440px; transform: translate(-50%, -50%); display: none; z-index: 70; color: var(--txt); font-size: 13px; }
   body.panel-open #panel { display: block; animation: panel-pop .26s ease; }
   @keyframes panel-pop { from { opacity: 0; transform: translate(-50%, -46%) scale(.97); } to { opacity: 1; transform: translate(-50%, -50%) scale(1); } }
-  .panel-box { position: relative; background: url('/digital-twin/assets/ui/modal-bg.png?v=e3310c35') center/100% 100% no-repeat, linear-gradient(165deg, #06375b, #032a44 45%, #021d31); border: 1px solid rgba(2,183,255,.35); border-radius: 14px; padding: 20px 22px 16px; box-shadow: 0 12px 44px rgba(0,20,40,.65), inset 0 1px 0 rgba(127,212,255,.18); }
+  .panel-box { position: relative; display: flex; flex-direction: column; box-sizing: border-box;
+    max-height: calc(100vh - 24px); max-width: calc(100vw - 24px);
+    background: url('/digital-twin/assets/ui/modal-bg.png?v=e3310c35') center/100% 100% no-repeat, linear-gradient(165deg, #06375b, #032a44 45%, #021d31);
+    border: 1px solid rgba(2,183,255,.35); border-radius: 14px; padding: 20px 22px 16px;
+    box-shadow: 0 12px 44px rgba(0,20,40,.65), inset 0 1px 0 rgba(127,212,255,.18); }
+  /* 展开「更多设置」时内容区滚动，弹窗不再撑出屏幕 */
+  .panel-scroll { overflow-y: auto; overscroll-behavior: contain; padding-right: 6px; margin-right: -6px; min-height: 0; }
+  .panel-scroll::-webkit-scrollbar { width: 6px; }
+  .panel-scroll::-webkit-scrollbar-thumb { background: rgba(2,183,255,.38); border-radius: 3px; }
+  .panel-scroll::-webkit-scrollbar-track { background: transparent; }
+  .panel-title { flex: 0 0 auto; }
+  .panel-foot { flex: 0 0 auto; }
   .panel-title { text-align: center; font-size: 16px; font-weight: 700; color: #9fe8ff; letter-spacing: 3px; margin: 0 0 14px; display: flex; align-items: center; justify-content: center; gap: 10px; cursor: move; user-select: none; touch-action: none; }
   /* 拖动过的窗口不再居中弹出动画，钉在用户拖到的位置 */
   body.panel-open #panel.dragged { animation: none; }
@@ -40,6 +51,8 @@
   .panel-more summary { cursor: pointer; font-size: 12px; color: #8fd4f5; padding: 8px 2px 0; letter-spacing: 1px; list-style: none; }
   .panel-more summary::before { content: '▸ '; }
   .panel-more[open] summary::before { content: '▾ '; }
+  .panel-hint { font-size: 11px; line-height: 1.6; color: #ffd68a; padding: 6px 2px 2px; }
+  #tune-more.locked .panel-row, #tune-more.locked .qualitybox { opacity: .4; pointer-events: none; }
   .toggles { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 0 4px; }
   .toggles label { font-size: 11.5px; display: flex; align-items: center; gap: 4px; cursor: pointer; background: rgba(2,183,255,.08); border: 1px solid rgba(2,183,255,.22); color: #a9c8e0; padding: 2px 9px; border-radius: 11px; }
   .toggles label:hover { background: rgba(2,183,255,.18); }
@@ -78,6 +91,10 @@
   #cruise-top-btn::before { background-image: url('/digital-twin/assets/ui/开始巡航.png?v=e1f3570b'); }
   #settings-btn::before { background-image: url('/digital-twin/assets/ui/设置.png?v=dc677e1d'); }
   #xray-top-btn svg { position: relative; width: 20px; height: 20px; filter: drop-shadow(0 0 4px rgba(0,200,255,.7)); }
+  /* 按下态（透视/巡航已开启）：提亮 + 底部流动光条，状态一眼可见 */
+  .tb-img-btn[aria-pressed="true"] { filter: brightness(1.6) drop-shadow(0 0 12px rgba(0,224,255,1)); }
+  .tb-img-btn[aria-pressed="true"]::after { content: ''; position: absolute; left: 16%; right: 16%; bottom: -1px; height: 2px; border-radius: 2px;
+    background: linear-gradient(90deg, transparent, #35e0ff, transparent); box-shadow: 0 0 10px #35e0ff; }
   /* 巡航/设置的图标：从各自切图裁出图标区（radar/六边形），背景定位按裁切比例换算 */
   .tb-ico { position: relative; display: inline-block; background-repeat: no-repeat; background-size: 185.5px 30.9px; filter: drop-shadow(0 0 4px rgba(0,200,255,.55)); }
   .ico-cruise { width: 25.5px; height: 20px; margin-top: 1px; background-image: url('/digital-twin/assets/ui/开始巡航.png?v=e1f3570b'); background-position: -47.3px -0.9px; }
@@ -96,7 +113,10 @@
   #greet-apng { position: fixed; left: max(19%, 330px); bottom: 0; height: 20.8vh; width: auto; z-index: 36; pointer-events: none; user-select: none; }
 
   /* ---------- 左右指标栏（蓝湖设计稿样式） ---------- */
-  .charts-col { position: fixed; top: 88px; width: min(350px, 20.8vw); height: calc(100vh - 100px); overflow: hidden; z-index: 40; display: flex; flex-direction: column; gap: 12px; transition: transform .4s cubic-bezier(.22,.9,.3,1); }
+  .charts-col { position: fixed; top: 88px; width: min(350px, 20.8vw); height: calc(100vh - 100px); overflow-y: auto; overflow-x: hidden; z-index: 40; display: flex; flex-direction: column; gap: 12px; transition: transform .4s cubic-bezier(.22,.9,.3,1); scrollbar-width: thin; }
+  .charts-col::-webkit-scrollbar { width: 4px; }
+  .charts-col::-webkit-scrollbar-thumb { background: rgba(2,183,255,.3); border-radius: 2px; }
+  .charts-col::-webkit-scrollbar-track { background: transparent; }
   #charts-panel { right: 12px; transform: translateX(calc(100% + 40px)); }
   #charts-left { left: 12px; transform: translateX(calc(-100% - 40px)); }
   #charts-left.show, #charts-panel.show { transform: translateX(0); }
@@ -336,8 +356,9 @@
       <span class="seg"><button data-k="tg-greet" data-v="1" class="on">显示</button><button data-k="tg-greet" data-v="0">关闭</button></span>
       <input type="checkbox" id="tg-greet" style="display:none" checked>
     </div>
-    <details class="panel-more">
+    <details class="panel-more" id="tune-more">
       <summary>外立面调光（曝光 / 阳光 / 托底 / 锐度）</summary>
+      <div class="panel-hint" id="tune-hint" style="display:none">高保真模式下画面由 Unity 渲染，这组参数只作用于精模；请用上面的「高保真曝光」调亮度</div>
       <div class="panel-row"><span class="lb">曝光</span><span class="panel-slider"><input type="range" id="tune-exposure" min="0.5" max="1.2" step="0.01" value="0.82" autocomplete="off"><span class="pv" id="tune-exposure-val">0.82</span></span></div>
       <div class="panel-row"><span class="lb">阳光强度</span><span class="panel-slider"><input type="range" id="tune-sun" min="0.3" max="2" step="0.05" value="1" autocomplete="off"><span class="pv" id="tune-sun-val">×1.00</span></span></div>
       <div class="panel-row"><span class="lb">立面托底</span><span class="panel-slider"><input type="range" id="tune-lift" min="0" max="0.5" step="0.01" value="0" autocomplete="off"><span class="pv" id="tune-lift-val">0.00</span></span></div>
@@ -387,7 +408,7 @@
 <div id="topbar">
   <div class="tb-inner">
     <button id="logo-home-btn" title="返回总览" aria-label="返回总览"></button>
-    <button id="xray-top-btn" class="tb-img-btn" title="透视切换（70% / 100%）" aria-label="透视切换" aria-pressed="false">
+    <button id="xray-top-btn" class="tb-img-btn" title="全楼透视（10 栋同时半透明，可见楼内机器人与轨迹）" aria-label="全楼透视" aria-pressed="false">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12c2-4.7 5.3-7 10-7s8 2.3 10 7c-2 4.7-5.3 7-10 7S4 16.7 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
       <span>透视</span>
     </button>
@@ -2238,6 +2259,16 @@ $('settings-btn').onclick = () => {
 $('panel-close').onclick = closePanel;
 $('panel-cancel').onclick = closePanel;
 $('panel-done').onclick = closePanel;
+// 设置弹窗：标题和底部按钮固定，中间内容单独滚动（展开更多设置时不会撑爆页面）
+(function initPanelScroll() {
+  const box = document.querySelector('#panel .panel-box');
+  if (!box || box.querySelector('.panel-scroll')) return;
+  const scroll = document.createElement('div');
+  scroll.className = 'panel-scroll';
+  const keep = new Set([box.querySelector('.panel-title'), box.querySelector('.panel-foot'), box.querySelector('#panel-close')]);
+  for (const el of [...box.children]) if (!keep.has(el)) scroll.appendChild(el);
+  box.insertBefore(scroll, box.querySelector('.panel-foot'));
+})();
 // 设置窗口可拖动：按住标题栏移动，拖离默认居中位置后就钉在新位置
 (function () {
   const panel = $('panel'), title = panel.querySelector('.panel-title');
@@ -2375,6 +2406,7 @@ function setXrayAll(on, opacity) {
   syncOpacity();                    // 自有渲染层（透视时隐藏）的透明度保持一致
   if (on) refreshLiveMarkers();
   $('xray-top-btn').setAttribute('aria-pressed', String(on));
+  $('xray-top-btn').title = on ? '退出透视（恢复楼栋原材质）' : '全楼透视（10 栋同时半透明，可见楼内机器人与轨迹）';
 }
 // 遮挡层开关：Unity 模式下我们的楼只写深度用来挡住机器人；透视时必须关掉
 function setOccluderDepth(on) {
@@ -6967,6 +6999,7 @@ async function enterUnity() {
     pushUnityWeather(true);
     pushUnityExposure(true);
     syncUnityButton();
+    syncTuneLock();
   } catch (e) {
     console.warn('[Unity] 加载失败，回退到 three.js 实时渲染', e);
     prog.classList.remove('show');
@@ -7086,6 +7119,15 @@ function syncUnityButton() {
   if (!btn) return;
   btn.textContent = UNITY.on ? '退出高保真' : '进入高保真';
   btn.classList.toggle('on', UNITY.on);
+  syncTuneLock();
+}
+
+// 高保真模式下「外立面调光」作用于底层场景之外的精模，等于失效：变灰并给出说明
+function syncTuneLock() {
+  const more = document.getElementById('tune-more');
+  const hint = document.getElementById('tune-hint');
+  if (more) more.classList.toggle('locked', UNITY.on);
+  if (hint) hint.style.display = UNITY.on ? 'block' : 'none';
 }
 
 document.getElementById('unity-btn')?.addEventListener('click', () => {
