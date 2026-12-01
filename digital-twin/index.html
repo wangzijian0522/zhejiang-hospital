@@ -1588,17 +1588,13 @@ function loadRealModel() {
     realLoading = false;
     realGroup.visible = document.getElementById('tg-real').checked;
     const r = Math.max(size.x, size.y, size.z) * s;
-    // 初始视角：主塔楼居左、38° 俯角鸟瞰（按用户截图的地标投影拟合）
+    // 初始视角：直接采用供应商场景的初始机位（Unity {x:76.3, z:194.7, h:106.5} 反解到我们世界），
+    // 那边的高楼和城市更密，原来按半径推算的方位角会被新加的玻璃塔挡住
     const focus = computeCampusFocus() || new THREE.Vector3(0, 0, 0);
     if (vignettePlane) vignettePlane.position.set(focus.x, 0.6, focus.z);
     const rad = campusRadius;
-    const az = 8 * Math.PI / 180, elev = 38 * Math.PI / 180, dist = rad * 1.45;
-    const iv = new THREE.Vector3(
-      focus.x + dist * Math.cos(elev) * Math.sin(az),
-      dist * Math.sin(elev),
-      focus.z + dist * Math.cos(elev) * Math.cos(az)
-    );
-    const it = new THREE.Vector3(focus.x, focus.y + rad * 0.15, focus.z);
+    const iv = new THREE.Vector3(-18.0, 106.4, 168.0);
+    const it = new THREE.Vector3(41, 30, 16);
     flyToPos(iv, it);
     controls.maxDistance = 1000; // 视角最多拉到 1km
     overviewCam = { pos: iv, look: it };
