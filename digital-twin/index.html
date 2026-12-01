@@ -303,7 +303,7 @@
   #unity-vignette { position: fixed; inset: 0; z-index: 0; display: none; pointer-events: none;
     background: radial-gradient(ellipse 78% 72% at 50% 46%, rgba(2,8,16,0) 42%, rgba(2,8,16,.30) 72%, rgba(2,8,16,.62) 100%); }
   #app { z-index: 1; }
-  #unity-progress { position: fixed; inset: 0; z-index: 120; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: rgba(4,8,14,.97); color: #cfe0f2; font-size: 14px; letter-spacing: 1px; opacity: 0; transition: opacity .8s ease; }
+  #unity-progress { position: fixed; inset: 0; z-index: 120; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: #05080e; color: #cfe0f2; font-size: 14px; letter-spacing: 1px; opacity: 0; transition: opacity .8s ease; }
   #unity-progress.show { display: flex; opacity: 1; }
   #unity-progress.fade { display: flex; opacity: 0; pointer-events: none; }
   #unity-progress .up-title { font-size: 18px; font-weight: 700; color: #fff; }
@@ -546,6 +546,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 // Unity 高保真模式开关：必须在任何提前执行的 UI 初始化代码之前声明
 // （周边建筑开关、画质初始化都会读它）
 let UNITY_ACTIVE = false;
+let UNITY_LOADING = false;
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { CITY } from './data/city.js';
 import { CONTEXT } from './data/context.js';
@@ -1924,6 +1925,7 @@ function checkCruiseIdle() {
   // 透视模式下不自动巡航：自动巡航会退出透视并接管相机，用户正在看某一层时非常突兀
   if (focusState.active) return;
   if (CALIB_MODE) return;
+  if (UNITY_LOADING) return;   // 高保真正在加载：别让空闲巡航把机位转走
   if (!document.hidden && !cruiseState.on && !flyTarget && !activePointers.size && performance.now() - lastActivityAt >= CRUISE_IDLE_MS) {
     startCruise(true);
   }
@@ -7041,11 +7043,14 @@ async function enterUnity() {
   occluderScans = 0;
   refreshUnityOccluders();
   if (!UNITY.ready) {
+    UNITY_LOADING = true;
+    stopCruise();
     prog.classList.add('show');
-    setUnityProgress(0);
+    setUnityProgress(0, false);
   }
   try {
     await ensureUnity();
+    UNITY_LOADING = false;
     // Unity 起来后先别急着揭幕：等它真正出画（首帧着色器编译 + 我们的遮挡层应用完），
     // 再让 Unity 层淡入、遮罩同步淡出，避免看到 Unity 自己的启动 logo/黑屏
     refreshUnityOccluders();
