@@ -1486,8 +1486,35 @@ function liveTypeOf(r) {
   if (/waste|trash|污|垃圾/i.test(m)) return 'waste';
   return 'platform';
 }
-function readyPose(r) {
+function readyPoseRaw(r) {
   return (r.cadLocations || []).find((l) => l.projectionStatus === 'ready' && l.cadPose) || null;
+}
+// 中控给的 CAD 坐标离楼体截面（该层模型截面）太远时，说明配准/地图选错了：这种点画到 3D 就是
+// “机器人停在马路上”。这里统一判定，3D 落位、左侧列表、平面图都用同一个结论。
+function poseOutsideBuilding(loc) {
+  if (!loc || !loc.cadPose) return false;
+  const floor = liveState.floors.get(loc.sceneId + '/' + loc.floorKey);
+  if (!floor) return false;
+  const fr = liveFloorFrame(floor.buildingName, floor.floorNumber);
+  const band = fr && fr.band;
+  if (!fr || !band) return false;             // 平面/截面还没就绪：不拦，等数据齐了自然会拦
+  const [wx, wz] = fr.toWorld(loc.cadPose.x, loc.cadPose.y);
+  const bx = fr.c * wx - fr.s * wz;           // 退回 band 坐标系（toWorld 的逆旋转）
+  const bz = fr.s * wx + fr.c * wz;
+  const m = 3;                                // 墙面外 3m 以内仍算楼内（CAD 墙线误差、台阶/雨棚）
+  return bx < band.minX - m || bx > band.maxX + m || bz < band.minZ - m || bz > band.maxZ + m;
+}
+function readyPose(r) {
+  const loc = readyPoseRaw(r);
+  if (!loc) return null;
+  if (poseOutsideBuilding(loc)) {
+    if (!r.__outsideLogged) {
+      r.__outsideLogged = true;
+      console.warn('[定位] 超出楼体截面，已忽略该坐标', r.name || r.robotId, loc.cadPose);
+    }
+    return null;
+  }
+  return loc;
 }
 // 中控 buildingName → 场景坐标映射配置（依据 CAD bounds 与 GLB 楼栋 bbox 标定）
 const LIVE_BUILDING_CFG = {
@@ -2127,6 +2154,7 @@ function robotLocText(r) {
     const f = liveState.floors.get(loc.sceneId + '/' + loc.floorKey);
     if (f) return f.buildingName + ' ' + f.floorNumber + 'F';
   }
+  if (poseOutsideBuilding(readyPoseRaw(r))) return '定位异常·超出楼体';
   const lc = (r.cadLocations || [])[0];
   return ROBOT_REASON_TEXT[lc && lc.reasonCode] || (lc && lc.reasonCode) || '未定位';
 }
@@ -4137,9 +4165,10 @@ function fitFocusDistance(box, camera, cameraPosFor, target, margin = 1.08) {
 //  - 2号楼：x 向 1.06、进深 1.20（模型比图纸多出北侧外廊），CAD 轴即场景轴
 //  - 6号楼：图纸与模型差 90°（CAD x ↔ 场景 z），约 1.09 等比
 // flipU/flipV 决定 CAD 坐标轴正方向，墙体接入后再按现场目视校正。
+// 尺度固定 1（CAD 单位即米），只标轴向与翻转；进入透视时 calibrateBuilding 会复核 swap
 const FLOOR_FIT = {
-  '2号楼': { swap: false, sx: 1.06, sz: 1.20, flipU: 1, flipV: -1 },
-  '6号楼': { swap: true, sx: 1.09, sz: 1.09, flipU: 1, flipV: -1 },
+  '2号楼': { swap: false, sx: 1, sz: 1, flipU: 1, flipV: -1 },
+  '6号楼': { swap: true, sx: 1, sz: 1, flipU: 1, flipV: -1 },
 };
 const floorInfoCache = new Map();
 const buildingVertexCache = new Map();
@@ -4444,9 +4473,12 @@ function floorFrame(name, n, plan) {
   const band = stableBand(name, n);
   if (!band) return null;
   const c = Math.cos(info.frameAngle), s = Math.sin(info.frameAngle);
-  const cadC = plan.center;
-  const uC = fit.swap ? cadC.y : cadC.x;
-  const vC = fit.swap ? cadC.x : cadC.y;
+  // 用线段分位框（plan.bounds）的中心，而不是线段重心：重心会被楼梯/节点大样这类密集线段拉偏，
+  // 偏个七八米机器人就跑到楼外面去了
+  const bb = plan.bounds || plan.center;
+  const cu = (bb.minX + bb.maxX) / 2, cv = (bb.minY + bb.maxY) / 2;
+  const uC = fit.swap ? cv : cu;
+  const vC = fit.swap ? cu : cv;
   const toBack = (x, cadY) => [
     band.cx + (fit.ox || 0) + fit.flipU * ((fit.swap ? cadY : x) - uC) * fit.sx,
     band.cz + (fit.oz || 0) + fit.flipV * ((fit.swap ? x : cadY) - vC) * fit.sz,
