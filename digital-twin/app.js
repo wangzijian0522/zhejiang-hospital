@@ -1917,10 +1917,31 @@ const simDefs = [
   { type: 'meal', floor: 4, color: 0xffb35c, name: '送餐机器人C-01' },
 ];
 const simState = { on: false, xray: { active: false, group: null, robots: [] } };
+const simInfoEls = new Set();
+function makeSimInfoWindow(def, g, buildingName) {
+  const batt = 18 + ((def.name.length * 131 + def.floor * 17) % 79);
+  const el = document.createElement('div');
+  el.className = 'sim-info';
+  const head = document.createElement('div'); head.className = 'si-head';
+  const nm = document.createElement('span'); nm.className = 'si-name'; nm.textContent = def.name;
+  const bd = document.createElement('span'); bd.className = 'si-badge ' + (def.type === 'medicine' ? 'run' : 'ok');
+  bd.textContent = def.type === 'medicine' ? '在线·运行中' : '在线·空闲';
+  head.append(nm, bd);
+  const row = document.createElement('div'); row.className = 'si-row';
+  const loc = document.createElement('span'); loc.className = 'si-loc'; loc.textContent = buildingName + '·' + def.floor + 'F';
+  const bt = document.createElement('span'); bt.className = 'si-batt'; bt.textContent = '电量' + batt + '%';
+  row.append(loc, bt);
+  el.append(head, row);
+  document.body.appendChild(el);
+  const rec = { el, g, floor: def.floor };
+  simInfoEls.add(rec);
+  return rec;
+}
 function simUnregister(robots) {
   for (const r of robots) {
     const i = BEACONS.indexOf(r.mk.beacon);
     if (i >= 0) BEACONS.splice(i, 1);
+    if (r.win) { r.win.el.remove(); simInfoEls.delete(r.win); r.win = null; }
   }
   robots.length = 0;
 }
@@ -1969,6 +1990,7 @@ function simSpawn(robots, group, name, bbox, baseY) {
       mk, name: def.name, floor: def.floor, bbox: bbox.clone(),
       wander: { tx: g.position.x, tz: g.position.z, timer: 4 },
     };
+    rover.win = makeSimInfoWindow(def, g, name);
     robots.push(rover);
     simLoadModel(mk, def.type);
   });
@@ -5522,6 +5544,16 @@ function updateRobotInfoWindows() {
     const g = rec.mk.obj;
     if (!g.visible) { rec.el.style.display = 'none'; continue; }
     refreshLiveInfoWindow(rec);
+    _proj.copy(g.position); _proj.y += 2.6;
+    _proj.project(camera);
+    if (_proj.z > 1) { rec.el.style.display = 'none'; continue; }
+    rec.el.style.display = 'block';
+    rec.el.style.left = ((_proj.x * 0.5 + 0.5) * window.innerWidth) + 'px';
+    rec.el.style.top = ((0.5 - _proj.y * 0.5) * window.innerHeight) + 'px';
+  }
+for (const rec of simInfoEls) {
+    const g = rec.g;
+    if (!g.visible) { rec.el.style.display = 'none'; continue; }
     _proj.copy(g.position); _proj.y += 2.6;
     _proj.project(camera);
     if (_proj.z > 1) { rec.el.style.display = 'none'; continue; }
