@@ -296,7 +296,8 @@
 }
 </script>
 <style>
-  #unity-layer { position: fixed; inset: 0; z-index: 0; display: none; background: #05080e; }
+  #unity-layer { position: fixed; inset: 0; z-index: 0; display: none; background: #05080e; opacity: 0; transition: opacity .6s ease; }
+  #unity-layer.show { opacity: 1; }
   #unity-layer canvas { width: 100% !important; height: 100% !important; display: block; pointer-events: none; }
   /* 高保真模式下 Unity 自带整城白模，四周太亮抢主体；用屏幕空间暗角把视线压回院区 */
   #unity-vignette { position: fixed; inset: 0; z-index: 0; display: none; pointer-events: none;
@@ -6994,14 +6995,18 @@ async function enterUnity() {
   }
   try {
     await ensureUnity();
-    // Unity 起来后先别急着揭幕：等它真正出画（首帧着色器编译 + 我们的遮挡层应用完）再淡出，
-    // 否则会先看到 Unity 自己的启动动画/黑屏闪一下
+    // Unity 起来后先别急着揭幕：等它真正出画（首帧着色器编译 + 我们的遮挡层应用完），
+    // 再让 Unity 层淡入、遮罩同步淡出，避免看到 Unity 自己的启动 logo/黑屏
     refreshUnityOccluders();
     setTimeout(() => {
       if (!UNITY.on) return;
+      layer.classList.add('show');
+      // 揭幕这一刻再补一次 resize：Unity 的绘制缓冲是按 canvas 的 clientWidth 建的，
+      // 万一它初始化时窗口尺寸还没稳定，这一步能保证画布铺满而不是缩在中间
+      window.dispatchEvent(new Event('resize'));
       prog.classList.add('fade');
-      setTimeout(() => { prog.classList.remove('show', 'fade'); }, 520);
-    }, 900);
+      setTimeout(() => { prog.classList.remove('show', 'fade'); }, 700);
+    }, 1200);
     initUnityCameraLimits();
     setUnityRenderScale(UNITY_SCALE[QUALITY.value] ?? 1);
     pushUnityPose(true);
@@ -7032,6 +7037,7 @@ function exitUnity() {
     syncOpacity();
   }
   UNITY.on = false;
+  document.getElementById('unity-layer').classList.remove('show');
   document.getElementById('unity-layer').style.display = 'none';
   document.getElementById('unity-vignette').style.display = 'none';
   document.getElementById('unity-progress').classList.remove('show');
@@ -7114,6 +7120,10 @@ function pumpUnity() {
 // Unity 包 153 MB 不进 git，别人 clone 下来没有包时直接跳过，不弹错误。
 function maybeAutoUnity() {
   if (!UNITY_AUTO || UNITY.on) return;
+  // 先盖上"正在加载高保真"的遮罩，再去做探活；否则探活这段时间会露出 three.js 精模和天地图，
+  // 看起来像"Unity 只在中间一小块"（其实是两个画面短暂并存）
+  const prog0 = document.getElementById('unity-progress');
+  if (prog0 && !prog0.classList.contains('show')) { prog0.classList.add('show'); setUnityProgress(0); }
   // 用 loader.js（16KB）探活：HEAD 大文件在部分环境会被浏览器 abort，探测本身反而误判
   fetch(UNITY_BUILD + 'SmartHospital.loader.js', { method: 'GET', cache: 'force-cache' })
     .then((r) => {
