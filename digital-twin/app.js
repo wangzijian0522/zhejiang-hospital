@@ -1478,6 +1478,9 @@ const LIVE_TYPE_FILES = {
   medical: '/models/models/detail/waste.glb',
   platform: '/models/models/detail/platform.glb',
 };
+// 车模自身的前向轴（按 glb 包围盒判定：medicine/meal/platform 长轴在 Z，waste/medical 长轴在 X）。
+// 值是「让模型前向对齐世界朝向」需要额外加的 Y 轴旋转角。
+const LIVE_MODEL_FWD = { medicine: 0, meal: 0, platform: 0, waste: -Math.PI / 2, medical: -Math.PI / 2 };
 function liveTypeOf(r) {
   const m = (r.model || '') + (r.name || '');
   if (/drug|medicine|med|送药/i.test(m)) return 'medicine';
@@ -1687,9 +1690,15 @@ function refreshLiveMarkers() {
       fr = liveFloorFrame(floor.buildingName, floor.floorNumber);
       if (!fr) { requestFloorFrame(floor); mk.obj.visible = false; continue; }  // 平面在路上，先不画
     }
+    const fwd = LIVE_MODEL_FWD[mk.modelType] || 0;
     if (fr) {
       const [wx, wz] = fr.toWorld(p.x, p.y);
       mk.obj.position.set(wx, fr.y + 0.8, wz);
+      // 朝向必须走和位置同一套帧（含轴向交换/翻转/楼栋转角），
+      // 只加个常数在 6 号楼这种 swap+镜像的楼里会差 90°
+      const yaw = p.yawRad || 0;
+      const [hx, hz] = fr.toWorld(p.x + Math.cos(yaw), p.y + Math.sin(yaw));
+      mk.obj.rotation.y = Math.atan2(hx - wx, hz - wz) + fwd;
     } else {
       // 其它楼栋（没有 CAD 平面）沿用 bbox 近似；2/6 号楼只有在确认这层没平面时才走到这里
       mk.obj.position.set(
@@ -1697,8 +1706,9 @@ function refreshLiveMarkers() {
         xf.baseY + ((floor.floorNumber ?? 1) - 1) * (floorInfoFor(floor.buildingName)?.h || 3.8) + 0.8,
         xf.cz - (p.y - xf.cadCY) * xf.s
       );
+      // bbox 近似映射是 (x, -y)，对应 (π/2 + yaw)
+      mk.obj.rotation.y = Math.PI / 2 + (p.yawRad || 0) + fwd;
     }
-    mk.obj.rotation.y = Math.PI / 2 + (p.yawRad || 0);
     const flNum = floor.floorNumber;
     if (flNum !== mk.floor) {
       mk.floor = flNum;
