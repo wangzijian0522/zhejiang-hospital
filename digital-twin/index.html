@@ -7301,8 +7301,9 @@ function animate() {
 }
 animate();
 
-// 模型和高保真底图并行加载：Unity 包 130MB，串行等于白等 20 秒
-if (UNITY_AUTO) setTimeout(() => maybeAutoUnity(), 1200);
+// 注意：不要提前创建 Unity 实例。实测在 1700 万面模型加载高峰期初始化 Unity，
+// 之后帧率会从 41fps 永久掉到 10fps（4 倍），所以实例必须等模型加载完再建。
+// 下载层面靠 server.js 的预压缩（.data 123MB→91MB）提速。
 
 // 帧率指示：独立 rAF 计数（主线程被 Unity 占满时这个数会同步掉下来，正好反映真实体感）
 (function fpsMeter() {
