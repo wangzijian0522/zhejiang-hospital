@@ -325,7 +325,7 @@
   <div class="up-spinner"></div>
   <div class="up-title">加载中</div>
   <div class="up-bar"><i id="unity-bar"></i></div>
-  <div class="up-note"><span id="unity-pct">0%</span></div>
+  <div class="up-note"><span id="unity-pct">0%</span><span id="unity-eta"></span></div>
 </div>
 <div id="panel">
   <div class="panel-box">
@@ -6299,7 +6299,7 @@ function pushTrail(r) {
 const pickRay = new THREE.Raycaster();
 const pickNdc = new THREE.Vector2();
 function pickBuildingAt(clientX, clientY) {
-  if (!realLoaded || !realGroup.visible || focusState.active || xrayAll) return null;
+  if (!realLoaded || focusState.active || xrayAll) return null;
   const targets = ['2号楼', '6号楼'].map((n) => realBuildings.get(n)).filter((g) => g && g.visible);
   if (!targets.length) return null;
   pickNdc.set((clientX / window.innerWidth) * 2 - 1, -(clientY / window.innerHeight) * 2 + 1);
@@ -6840,12 +6840,35 @@ function unityPose() {
   };
 }
 
+// 剩余时间估算：用最近几秒的进度增速做指数平滑，避免进度跳变导致数字乱跳
+const unityEta = { lastP: 0, lastT: 0, rate: 0 };
 function setUnityProgress(p, final) {
   const bar = document.getElementById('unity-bar');
   const pct = document.getElementById('unity-pct');
+  const eta = document.getElementById('unity-eta');
   const v = final ? 1 : Math.min(p, 0.97);   // 加载阶段封顶 97%，真正揭幕时再打满
   if (bar) bar.style.width = (v * 100).toFixed(0) + '%';
   if (pct) pct.textContent = (v * 100).toFixed(0) + '%';
+
+  const now = performance.now();
+  if (p > 0.02 && unityEta.lastT && now - unityEta.lastT > 250) {
+    const dt = (now - unityEta.lastT) / 1000;
+    const inst = (p - unityEta.lastP) / dt;
+    if (inst > 0) unityEta.rate = unityEta.rate ? unityEta.rate * 0.75 + inst * 0.25 : inst;
+  }
+  unityEta.lastP = p;
+  unityEta.lastT = now;
+  if (!eta) return;
+  if (final) { eta.textContent = ''; return; }
+  if (p < 0.03) { eta.textContent = ' · 正在准备…'; return; }
+  if (unityEta.rate > 0.002 && p < 0.95) {
+    const secs = Math.min(600, Math.max(1, Math.round((0.97 - p) / unityEta.rate)));
+    eta.textContent = secs > 60
+      ? ` · 预计剩余 ${Math.floor(secs / 60)} 分 ${secs % 60} 秒`
+      : ` · 预计剩余 ${secs} 秒`;
+  } else {
+    eta.textContent = '';
+  }
 }
 
 function ensureUnity() {
@@ -7004,6 +7027,7 @@ function unitySceneTake(on) {
     for (const [o, v] of UNITY.hiddenChildren || []) o.visible = v;
     UNITY.hiddenChildren = null;
     for (const [g, v] of UNITY.saved.groups) g.visible = v;
+    realGroup.visible = true;      // 按需渲染可能把它关掉过，退出时还原
     if (camera.fov !== UNITY.saved.fov) { camera.fov = UNITY.saved.fov; camera.updateProjectionMatrix(); }
     if (UNITY.saved.pr && renderer.getPixelRatio() !== UNITY.saved.pr) renderer.setPixelRatio(UNITY.saved.pr);
     scene.background = UNITY.saved.bg;
@@ -7045,6 +7069,7 @@ async function enterUnity() {
   if (!UNITY.ready) {
     UNITY_LOADING = true;
     stopCruise();
+    unityEta.rate = 0; unityEta.lastT = 0;   // 新一轮加载，重新估算
     prog.classList.add('show');
     setUnityProgress(0, false);
   }
@@ -7158,12 +7183,37 @@ function pushUnityWeather(force) {
   try { UNITY.instance.SendMessage('WeatherController', 'SetWeather', UNITY_WEATHER[weatherState.mode] || 'clear'); } catch (e) { /* 实例销毁中 */ }
 }
 
+// 遮挡层按需渲染：Unity 模式下楼栋只写深度，用来挡住机器人/标签。
+// 如果当前画面里根本没有机器人（或机器人都在视锥外），这一层完全没必要画——
+// 院区 850 万三角形 / 每帧约 1.5ms，省下来给 Unity 用。
+const occFrustum = new THREE.Frustum();
+const occProj = new THREE.Matrix4();
+let occWanted = true, occCheckAt = 0;
+function updateOccluderNeed() {
+  if (!UNITY_ACTIVE || !realLoaded) return;
+  camera.updateMatrixWorld();
+  occProj.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+  occFrustum.setFromProjectionMatrix(occProj);
+  let need = false;
+  for (const mk of liveMarkers.values()) {
+    if (mk.obj && occFrustum.containsPoint(mk.obj.position)) { need = true; break; }
+  }
+  if (!need) {
+    const sims = (typeof xraySimState !== 'undefined' && xraySimState && xraySimState.robots) || [];
+    for (const r of sims) {
+      if (r.obj && r.obj.visible && occFrustum.containsPoint(r.obj.position)) { need = true; break; }
+    }
+  }
+  if (need !== occWanted) { occWanted = need; realGroup.visible = need; }
+}
+
 // 每帧调用：把当前机位推给 Unity（33ms 节流）
 function pumpUnity() {
   if (!UNITY.on) return;
   // 每秒兜底扫一次，接住异步补进来的景观/树
   const now = performance.now();
   // 前 90 秒盯着异步补进来的景观/树；之后场景稳定就不再每秒全树遍历
+  if (now - occCheckAt > 300) { occCheckAt = now; updateOccluderNeed(); }
   if (occluderScans < 90 && now - occluderScanAt > 1000) {
     occluderScanAt = now; occluderScans++; refreshUnityOccluders();
   }
