@@ -1316,13 +1316,17 @@ function startCruise(automatic = false) {
   const bounds = new THREE.Box3();
   realBuildings.forEach(g => bounds.expandByObject(g));
   const sphere = bounds.getBoundingSphere(new THREE.Sphere());
-  const c = cruiseState.center.copy(sphere.center);
+  // 医院居中：x/z 用院区按占地加权中心（与初始总览同一基准），高度取包围球中部，
+  // 保证医院始终在视口正中，而不是被外围零散楼栋把中心拉偏
+  const c = cruiseState.center;
+  const cf = computeCampusFocus();
+  c.set(cf ? cf.x : sphere.center.x, sphere.center.y, cf ? cf.z : sphere.center.z);
   const halfFov = Math.min(camera.fov * Math.PI / 360, Math.atan(Math.tan(camera.fov * Math.PI / 360) * camera.aspect));
   const distance = Math.min(controls.maxDistance, Math.max(100, sphere.radius / Math.sin(halfFov) * 1.15));
-  // 巡视轨道也收紧：按院区包围球算出来的距离通常有 300+ 米，院区在画面里太小，
-  // 这里直接钳到近景轨道，让医院始终占画面主体
-  cruiseState.r = Math.min(distance * Math.cos(Math.PI / 6), 215);
-  cruiseState.h = Math.min(distance * Math.sin(Math.PI / 6), 125);
+  // 巡视轨道再收紧一档：近景贴院区飞，医院占画面主体，且中心固定在医院
+  // 巡视轨道收紧但保留医院全貌：太近只看到几栋楼，太远院区显小；150m 半径正好装下院区
+  cruiseState.r = Math.min(distance * Math.cos(Math.PI / 6), 150);
+  cruiseState.h = Math.min(distance * Math.sin(Math.PI / 6), 85);
   // 先按医院中心应用控制约束并清空惯性，缓入中暂停也不会跳动。
   const damping = controls.enableDamping;
   controls.enableDamping = false;
@@ -1903,7 +1907,147 @@ function syncRobotXray() {
   if (!focusState.active) liveGroup.visible = on;
   for (const mk of liveMarkers.values()) applyXrayTo(mk.obj);
   refreshLiveMarkers(); // 总览可见性随 X 光开关切换
+  syncXraySim(); // 总览 X 光模拟机器人随开关联动
 }
+// ---------- 模拟机器人（工作台设置「显示模拟机器人」，默认关闭） ----------
+// 2/6 号楼各 2 台（送药 3F + 送餐 4F）：透视模式和总览 X 光（建筑透明度 ≤ 80%）共用同一套生成，
+// 在楼体包围盒内随机游走；沿用了中控真机的发光占位 + detail 车模 + 楼层信标的观感。
+const simDefs = [
+  { type: 'medicine', floor: 3, color: 0x4dc3ff, name: '送药机器人M-01' },
+  { type: 'meal', floor: 4, color: 0xffb35c, name: '送餐机器人C-01' },
+];
+const simState = { on: false, xray: { active: false, group: null, robots: [] } };
+function simUnregister(robots) {
+  for (const r of robots) {
+    const i = BEACONS.indexOf(r.mk.beacon);
+    if (i >= 0) BEACONS.splice(i, 1);
+  }
+  robots.length = 0;
+}
+async function simLoadModel(mk, type) {
+  const file = LIVE_TYPE_FILES[type];
+  try {
+    let gltf = gltfCache.get(file);
+    if (!gltf) { gltf = await makeGLTFLoader().loadAsync(file); gltfCache.set(file, gltf); }
+    const model = gltf.scene.clone(true);
+    const mb = new THREE.Box3().setFromObject(model);
+    const ms = mb.getSize(new THREE.Vector3());
+    const s = 1.1 / Math.max(ms.y, 0.01);
+    model.scale.setScalar(s);
+    model.position.set(0, -mb.min.y * s, 0);
+    model.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+    mk.obj.add(model);
+    if (robotXray.on) applyXrayTo(mk.obj);
+    if (mk.placeholder) { mk.obj.remove(mk.placeholder); mk.placeholder.geometry.dispose(); mk.placeholder.material.dispose(); mk.placeholder = null; }
+    mk.loaded = true;
+  } catch (e) {
+    console.warn('[模拟机器人] 模型加载失败', file, e);
+  }
+}
+function simSpawn(robots, group, name, bbox, baseY) {
+  const h = floorInfoFor(name)?.h || 3.8;
+  const w = bbox.max.x - bbox.min.x, d = bbox.max.z - bbox.min.z;
+  simDefs.forEach((def, i) => {
+    const g = new THREE.Group();
+    const y = baseY + (def.floor - 1) * h + 0.8;
+    g.position.set(
+      bbox.min.x + w * (0.42 + 0.08 * i),
+      y,
+      bbox.min.z + d * (0.4 + 0.08 * i)
+    );
+    const ph = new THREE.Mesh(
+      new THREE.BoxGeometry(0.62, 1.05, 0.62),
+      new THREE.MeshLambertMaterial({ color: def.color, transparent: true, opacity: 0.8, depthWrite: false, depthTest: false })
+    );
+    ph.renderOrder = 269;
+    g.add(ph);
+    group.add(g);
+    const mk = { obj: g, modelType: def.type, loaded: false, loading: false, placeholder: ph };
+    mk.beacon = addBeacon(g, def.floor + 'F');
+    if (robotXray.on) applyXrayTo(g);
+    const rover = {
+      mk, name: def.name, floor: def.floor, bbox: bbox.clone(),
+      wander: { tx: g.position.x, tz: g.position.z, timer: 4 },
+    };
+    robots.push(rover);
+    simLoadModel(mk, def.type);
+  });
+}
+function stopXraySim() {
+  simState.xray.active = false;
+  simUnregister(simState.xray.robots);
+  if (simState.xray.group) {
+    disposeDemoSubtree(simState.xray.group, '总览模拟');
+    scene.remove(simState.xray.group);
+    simState.xray.group = null;
+  }
+}
+async function syncXraySim() {
+  const want = robotXray.on && simState.on;
+  if (want === simState.xray.active) return;
+  if (!want) { stopXraySim(); return; }
+  simState.xray.active = true;
+  const group = new THREE.Group();
+  scene.add(group);
+  simState.xray.group = group;
+  for (const name of ['2号楼', '6号楼']) {
+    // 精模与楼层信息就绪后才有层高 / 楼体范围
+    const t0 = Date.now();
+    while (!(realBuildings.get(name) && floorInfoFor(name)) && Date.now() - t0 < 20000) {
+      await new Promise((r) => setTimeout(r, 500));
+      if (!simState.xray.active) return;
+    }
+    const node = realBuildings.get(name);
+    if (!node) continue;
+    const bbox = new THREE.Box3().setFromObject(node);
+    simSpawn(simState.xray.robots, group, name, bbox, bbox.min.y);
+  }
+}
+function stepSimRobots(dt) {
+  const sets = [simState.xray.robots, demo2State.sims, demo6State.sims];
+  for (const robots of sets) {
+    if (!robots || !robots.length) continue;
+    for (const r of robots) {
+      const w = r.wander;
+      w.timer -= dt;
+      const dx = w.tx - r.mk.obj.position.x, dz = w.tz - r.mk.obj.position.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist < 0.6 || w.timer <= 0) {
+        const m = 4;
+        w.tx = r.bbox.min.x + m + Math.random() * Math.max(1, r.bbox.max.x - r.bbox.min.x - 2 * m);
+        w.tz = r.bbox.min.z + m + Math.random() * Math.max(1, r.bbox.max.z - r.bbox.min.z - 2 * m);
+        w.timer = 6 + Math.random() * 8;
+      } else {
+        const step = Math.min(0.9 * dt, dist);
+        r.mk.obj.position.x += dx / dist * step;
+        r.mk.obj.position.z += dz / dist * step;
+        r.mk.obj.rotation.y = Math.atan2(dx, dz);
+      }
+    }
+  }
+}
+function applySimFloorFilter(state) {
+  // 透视模式选中某层后，模拟机器人只显示该层（与真机过滤口径一致）
+  for (const r of state.sims || []) {
+    r.mk.obj.visible = state.selectedFloor == null || state.selectedFloor === r.floor;
+  }
+}
+$('tg-sim').addEventListener('change', () => {
+  simState.on = $('tg-sim').checked;
+  for (const [st, name] of [[demo2State, '2号楼'], [demo6State, '6号楼']]) {
+    if (!st.active) continue;
+    if (simState.on) {
+      st.sims = st.sims || [];
+      if (!st.sims.length) simSpawn(st.sims, st.group, name, st.bbox, st.bbox.min.y);
+      applySimFloorFilter(st);
+    } else if (st.sims?.length) {
+      simUnregister(st.sims); // 网格随 state.group 一起销毁，这里只摘信标
+      st.sims = [];
+    }
+  }
+  syncXraySim();
+});
+$('tg-sim').checked = false;
 // 建筑透明度：精模楼栋整体不透明度（100% = 实心）+ 透视壳体着色器增益
 function syncOpacity() {
   const v = +$('bld-opacity').value;
@@ -4984,6 +5128,11 @@ async function startFocusDemo(name, state) {
   try {
     await loadDemoCad(name);
     await spawnFocusElevator(state, name);
+    if (simState.on && realBuildings.get(name) && state.bbox) {
+      state.sims = state.sims || [];
+      simSpawn(state.sims, state.group, name, state.bbox, state.bbox.min.y);
+      applySimFloorFilter(state);
+    }
   } finally {
     pendingDemoLoads--;
     syncCruiseButtons();
@@ -5018,6 +5167,8 @@ function stopFocusDemo(state) {
     state.shellRef = null;
   }
   if (state.group) {
+    if (state.sims?.length) simUnregister(state.sims); // 信标先摘，网格随 group 一并销毁
+    state.sims = null;
     disposeDemoSubtree(state.group, name);
     scene.remove(state.group);
     state.group = null;
@@ -5308,6 +5459,7 @@ function selectFloor(n, state = demo2State) {
   const whole = n == null;
   state.selectedFloor = whole ? null : n;
   applyFloorFocus(state, state.selectedFloor);
+  applySimFloorFilter(state);
   for (const [num, p] of state.plates) {
     const on = !whole && num === n;
     // 掀顶时选中层以上的楼板不画，否则从上往下看到的是一层层天花板
@@ -5760,6 +5912,8 @@ window.__dt = {
   get liveMarkers() { return liveMarkers; },
   get demo2State() { return demo2State; },
   get demo6State() { return demo6State; },
+  startFocusDemo, stopFocusDemo, focusFloor, focusWhole,
+  get simState() { return simState; },
   cadPlanFor, floorInfoFor, modelBandFrame, floorFrame, calibrateBuilding, FLOOR_FIT,
   liveFloorFrame, cadPlanSync, stableBand, prepareShell, focusVeil,
   refreshLiveMarkers, buildingTransformFor,
@@ -6486,6 +6640,7 @@ function animate() {
   pumpUnity();
   stepCut();
   updateLabelLOD();
+  stepSimRobots(dt);
   renderer.render(scene, camera);
 }
 animate();
