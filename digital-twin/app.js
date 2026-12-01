@@ -1691,14 +1691,14 @@ function refreshLiveMarkers() {
       if (!fr) { requestFloorFrame(floor); mk.obj.visible = false; continue; }  // 平面在路上，先不画
     }
     const fwd = LIVE_MODEL_FWD[mk.modelType] || 0;
+    const yaw = p.yawRad || 0;
     if (fr) {
       const [wx, wz] = fr.toWorld(p.x, p.y);
       mk.obj.position.set(wx, fr.y + 0.8, wz);
-      // 朝向必须走和位置同一套帧（含轴向交换/翻转/楼栋转角），
-      // 只加个常数在 6 号楼这种 swap+镜像的楼里会差 90°
-      const yaw = p.yawRad || 0;
-      const [hx, hz] = fr.toWorld(p.x + Math.cos(yaw), p.y + Math.sin(yaw));
-      mk.obj.rotation.y = Math.atan2(hx - wx, hz - wz) + fwd;
+      // 中控 yawRad 与场景轴同向（0 → 场景 +X 一侧），基准是 π/2 + yaw；
+      // 再补上本栋楼的转角（6 号楼 −4.5°、2 号楼≈0），这才是原先偏几度的来源。
+      const fa = floorInfoFor(floor.buildingName)?.frameAngle || 0;
+      mk.obj.rotation.y = Math.PI / 2 + yaw + fa + fwd;
     } else {
       // 其它楼栋（没有 CAD 平面）沿用 bbox 近似；2/6 号楼只有在确认这层没平面时才走到这里
       mk.obj.position.set(
@@ -1706,8 +1706,8 @@ function refreshLiveMarkers() {
         xf.baseY + ((floor.floorNumber ?? 1) - 1) * (floorInfoFor(floor.buildingName)?.h || 3.8) + 0.8,
         xf.cz - (p.y - xf.cadCY) * xf.s
       );
-      // bbox 近似映射是 (x, -y)，对应 (π/2 + yaw)
-      mk.obj.rotation.y = Math.PI / 2 + (p.yawRad || 0) + fwd;
+      // bbox 近似映射就是 (x, -y)，转角为 0
+      mk.obj.rotation.y = Math.PI / 2 + yaw + fwd;
     }
     const flNum = floor.floorNumber;
     if (flNum !== mk.floor) {
