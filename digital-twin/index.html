@@ -358,11 +358,6 @@
       <span class="panel-slider"><input type="range" id="bld-opacity" min="10" max="100" value="100" autocomplete="off"><span class="pv" id="bld-opacity-val">100%</span></span>
     </div>
     <div class="panel-row">
-      <span class="lb">显示模拟机器人</span>
-      <span class="seg"><button data-k="tg-sim" data-v="1">显示</button><button data-k="tg-sim" data-v="0" class="on">关闭</button></span>
-      <input type="checkbox" id="tg-sim" style="display:none">
-    </div>
-    <div class="panel-row">
       <span class="lb">显示虚拟人</span>
       <span class="seg"><button data-k="tg-greet" data-v="1" class="on">显示</button><button data-k="tg-greet" data-v="0">关闭</button></span>
       <input type="checkbox" id="tg-greet" style="display:none" checked>
@@ -517,7 +512,6 @@
   <div class="fp-body">
     <canvas id="fp-canvas" width="494" height="494" style="width:247px;height:247px"></canvas>
     <div class="fp-side">
-      <div class="fp-legend"><i class="dot sim"></i>模拟机器人</div>
       <div class="fp-legend"><i class="dot live"></i>真实机器人</div>
       <div id="fp-robots"><div class="empty">当前楼层暂无机器人</div></div>
     </div>
@@ -1650,16 +1644,14 @@ function prewarmDemos(retry = 0) {
   setTimeout(prefetchRobotModels, 4000);
 }
 
-// 透视里必然用到 medicine/meal 两台模拟机器人（各 8~12MB），提前拉进 gltfCache；
-// 另外最多再预取 1 类真机模型，避免把 4 个大模型全下下来
+// 预热机器人模型：只按当前真实在线设备的机型预热，最多 2 类，避免把大模型全下下来
 function prefetchRobotModels() {
   const conn = navigator.connection;
   if (conn && (conn.saveData || /(^|-)2g$|(^|-)3g$/.test(conn.effectiveType || ''))) return;
-  const wanted = new Set(['medicine', 'meal']);
-  let extra = 0;
+  const wanted = new Set();
   for (const mk of liveMarkers.values()) {
-    if (wanted.has(mk.modelType)) continue;
-    if (extra++ >= 1) break;
+    if (!mk.modelType || wanted.has(mk.modelType)) continue;
+    if (wanted.size >= 2) break;
     wanted.add(mk.modelType);
   }
   for (const type of wanted) {
@@ -2369,7 +2361,6 @@ function syncRobotXray() {
   if (!focusState.active) liveGroup.visible = on;
   for (const mk of liveMarkers.values()) applyXrayTo(mk.obj);
   refreshLiveMarkers(); // 总览可见性随 X 光开关切换
-  syncXraySim();
 }
 // 建筑透明度：精模楼栋整体不透明度（100% = 实心）+ 透视壳体着色器增益
 function syncOpacity() {
@@ -2395,7 +2386,7 @@ function syncOpacity() {
 }
 // 全局透视（Unity 打底时）：Unity 的楼是不透明的，看不到楼内。
 // 打开时临时切回自有精模渲染，楼栋统一半透明 + 机器人/轨迹按 X 光画序画在最上层。
-let xrayAll = false, xraySimWasOn = false;
+let xrayAll = false;
 const XRAY_OPACITY = 0.15; // 0~1，Unity 侧材质透明度；0.15 能看穿楼体又保留轮廓
 function sendUnity(obj, method, arg) {
   if (!UNITY.ready || !UNITY.instance) return;
@@ -2406,7 +2397,6 @@ function sendUnity(obj, method, arg) {
 function setXrayAll(on, opacity) {
   if (!UNITY.on || on === xrayAll) return;
   xrayAll = on;
-  const simBox = $('tg-sim');
   const op = opacity == null ? XRAY_OPACITY : opacity;
   if (on) {
     sendUnity('Main Camera', 'SelectAllBuildings');
@@ -2414,16 +2404,12 @@ function setXrayAll(on, opacity) {
     sendUnity('Main Camera', 'SetBuildingColor', '#6FD3FF');
     sendUnity('Main Camera', 'SetBuildingOpacity', op);
     setOccluderDepth(false);
-    // 没有真机在线时，楼里的运动和轨迹靠 2/6 号楼的模拟机器人，透视时自动打开
-    xraySimWasOn = simBox.checked;
-    if (!simBox.checked) { simBox.checked = true; simBox.dispatchEvent(new Event('change')); }
     $('bld-opacity').value = Math.round(op * 100);
   } else {
     sendUnity('Main Camera', 'SetBuildingColor', '#FFFFFF');
     sendUnity('Main Camera', 'ClearBuilding');
     sendUnity('Main Camera', 'SetBuildingOpacity', 0.35);
     setOccluderDepth(true);
-    if (!xraySimWasOn && simBox.checked) { simBox.checked = false; simBox.dispatchEvent(new Event('change')); }
     $('bld-opacity').value = 100;
   }
   syncOpacity();                    // 自有渲染层（透视时隐藏）的透明度保持一致
@@ -5226,91 +5212,8 @@ function dropShellCache() {
   shellCache.clear();
 }
 
-// ---------- 6号楼 透视白膜 + 双机模拟（3层/4层 缓慢移动，整体不拆分） ----------
+// ---------- 6号楼 透视白膜（整体不拆分） ----------
 const demo6State = { active: false, robots: [], group: null, bbox: null, plates: new Map(), selectedFloor: null };
-
-// 两台模拟机器人：先用发光占位块就位（进入透视不等 20MB 模型），模型到了再换上
-function spawnSimRobots(state, name, bbox, baseY, label) {
-  const defs = [
-    { file: '/models/models/detail/medicine.glb', floor: 3, color: 0x4dc3ff, name: '送药机器人M-01', badge: '在线·运行中', cls: 'run' },
-    { file: '/models/models/detail/meal.glb', floor: 4, color: 0xffb35c, name: '送餐机器人C-01', badge: '在线·空闲', cls: 'ok' },
-  ];
-  const h = floorInfoFor(name)?.h || 3.8;
-  for (const def of defs) {
-    const floorY = baseY + (def.floor - 1) * h;
-    const y = floorY + 0.8;
-    const g = new THREE.Group();
-    g.position.set(
-      (bbox.min.x + bbox.max.x) / 2 + (def.floor === 3 ? -9 : 9),
-      y,
-      (bbox.min.z + bbox.max.z) / 2 + (def.floor === 3 ? -5 : 5),
-    );
-    const ph = new THREE.Mesh(
-      new THREE.BoxGeometry(0.62, 1.05, 0.62),
-      new THREE.MeshLambertMaterial({ color: def.color, transparent: true, opacity: 0.8, depthWrite: false, depthTest: false }),
-    );
-    ph.renderOrder = 269;
-    g.add(ph);
-    state.group.add(g);
-    const bc = addBeacon(g, def.floor + 'F');
-    // 透视模式：不要头顶聚光灯和楼层标签，改用跟随信息窗
-    bc.beam.visible = false;
-    bc.tag.visible = false;
-    for (const o of [bc.ring, bc.glow]) {
-      if (o?.material) { o.material.depthTest = false; o.renderOrder = 280; }
-    }
-    const win = makeSimInfoWindow(state, def, g, name);
-    const trail = makeTrail(def.color);
-    state.group.add(trail.line, trail.dots);
-    // 计划路线（绿色虚线，约未来 10 米，按 CAD 墙体栅格 A* 生成）
-    const plan = new THREE.Line(
-      new THREE.BufferGeometry(),
-      new THREE.LineDashedMaterial({ color: 0x4cd98a, dashSize: 0.5, gapSize: 0.4, transparent: true, opacity: 0.9, depthTest: false }),
-    );
-    plan.renderOrder = 262;
-    plan.frustumCulled = false;
-    state.group.add(plan);
-    const margin = Math.min(2, Math.max(0.5, (bbox.max.x - bbox.min.x) / 4));
-    const marginZ = Math.min(2, Math.max(0.5, (bbox.max.z - bbox.min.z) / 4));
-    const robot = {
-      obj: g, y, floorY, floor: def.floor, beacon: bc, trail, win, plan, name: def.name,
-      building: name, grid: null, gridInit: false, path: null, pi: 0,
-      minX: bbox.min.x + margin, maxX: bbox.max.x - margin,
-      minZ: bbox.min.z + marginZ, maxZ: bbox.max.z - marginZ,
-      wp: null, speed: 0.45 + Math.random() * 0.2, wait: 0,
-    };
-    state.robots.push(robot);
-    pushTrail(robot);
-    (async () => {
-      try {
-        let gltf = gltfCache.get(def.file);
-        if (!gltf) { gltf = await makeGLTFLoader().loadAsync(def.file); gltfCache.set(def.file, gltf); }
-        if (!state.active) return;
-        const model = gltf.scene.clone(true);
-        const mb = new THREE.Box3().setFromObject(model);
-        const s = 1.65 / Math.max(mb.getSize(new THREE.Vector3()).y, 0.01);
-        model.scale.setScalar(s);
-        model.position.set(0, -mb.min.y * s, 0);
-        model.traverse((o) => {
-          if (!o.isMesh) return;
-          o.castShadow = false;
-          const mats = Array.isArray(o.material) ? o.material : (o.material ? [o.material] : []);
-          const cloned = mats.map((m) => { const c = m.clone(); c.depthTest = false; c.depthWrite = false; return c; });
-          if (cloned.length) o.material = Array.isArray(o.material) ? cloned : cloned[0];
-          o.renderOrder = 270;
-        });
-        g.add(model);
-        g.remove(ph);
-        ph.geometry.dispose();
-        ph.material.dispose();
-        console.log(`[${label}] 机器人模型就位`, def.file.split('/').pop(), '楼层', def.floor);
-      } catch (e) {
-        console.warn(`[${label}] 机器人模型加载失败`, def.file, e?.message || e);
-      }
-    })();
-  }
-  selectFloor(state.selectedFloor, state);
-}
 
 // ---------- 透视电梯（6号楼，停靠点来自中控 elevators 数据，动画模拟上下行/开关门） ----------
 const ELEV_CAD_DEFAULT = { x: 2.31, y: -13.36 }; // 6号楼电梯 CAD 位置（中控 landings 实测值，与楼层底图红圈一致）
@@ -5324,7 +5227,7 @@ async function spawnFocusElevator(state, name) {
   }
   if (!state.active) return;
   const frame = state.frames.get(1) || state.frames.values().next().value;
-  if (!frame) { console.warn('[6号楼模拟] 电梯：楼层帧不可用'); return; }
+  if (!frame) { console.warn('[电梯] 楼层帧不可用'); return; }
   // 电梯 CAD 位置与停靠楼层：优先中控 landings，缺省用标注值
   let cadX = ELEV_CAD_DEFAULT.x, cadY = ELEV_CAD_DEFAULT.y;
   let servedFloors = [1, 8, 9];
@@ -5405,7 +5308,7 @@ async function spawnFocusElevator(state, name) {
     timer: 1.0,
     speed: 1.2,
   };
-  console.log('[6号楼模拟] 电梯已就位 CAD', cadX.toFixed(1), cadY.toFixed(1), '停靠楼层', servedFloors.join(','));
+  console.log('[电梯] 已就位 CAD', cadX.toFixed(1), cadY.toFixed(1), '停靠楼层', servedFloors.join(','));
 }
 function updateFocusElevator(state, dt) {
   const el = state.elevator;
@@ -5444,7 +5347,7 @@ function updateFocusElevator(state, dt) {
   el.doorR.position.x = 0.53 + slide;
 }
 
-// ---------- 2号楼 透视 + 双机模拟（整栋壳体 + CAD 楼层板 + 机器人轨迹） ----------
+// ---------- 2号楼 透视（整栋壳体 + CAD 楼层板 + 机器人轨迹） ----------
 const demo2State = {
   active: false, robots: [], group: null, bbox: null, source: null, signGroup: null,
   plates: new Map(), selectedFloor: null,
@@ -5456,7 +5359,7 @@ const FOCUS_BTN = { '2号楼': 'demo2-btn', '6号楼': 'demo6-btn' };
 
 // 等中控楼层目录就绪后，把该楼每层 CAD 平面灌进侧栏平面图
 async function loadDemoCad(name) {
-  const tag = `[${name}模拟]`;
+  const tag = `[${name}透视]`;
   const t0 = Date.now();
   while (Date.now() - t0 < 10000) {
     if (Array.from(liveState.floors.values()).some((f) => f.buildingName === name)) break;
@@ -5485,14 +5388,14 @@ async function loadDemoCad(name) {
 }
 
 async function startFocusDemo(name, state) {
-  const tag = `[${name}模拟]`;
+  const tag = `[${name}透视]`;
   if (state.active) { stopFocusDemo(state); return; }
   const other = name === '2号楼' ? demo6State : demo2State;
   if (other.active) stopFocusDemo(other);
   stopCruise();
   if (!realBuildings.get(name)) { console.warn(tag, `精模中未找到 ${name}`); return; }
   const btn = $(FOCUS_BTN[name]);
-  if (btn) { btn.classList.add('on'); btn.textContent = `退出 ${name} 模拟`; }
+  if (btn) { btn.classList.add('on'); btn.textContent = `退出 ${name} 透视`; }
   state.active = true;
   setDemoBack(true);
   openFloorPlan(name);
@@ -5527,7 +5430,6 @@ async function startFocusDemo(name, state) {
   pendingDemoLoads++;
   syncCruiseButtons();
   try {
-    if (showSimRobots) await spawnSimRobots(state, name, bbox, bbox.min.y, `${name}模拟`);
     await loadDemoCad(name);
     await spawnFocusElevator(state, name);
   } finally {
@@ -5542,75 +5444,6 @@ async function startFocusDemo(name, state) {
   console.log(tag, '透视白膜 + 楼层板已应用');
 }
 
-// 模拟机器人开关（默认关闭）：进入透视只显示真实数据（CAD/电梯），开关打开才生成模拟机器人
-let showSimRobots = false;
-function removeSimRobots(state) {
-  for (const r of state.robots) {
-    const i = BEACONS.indexOf(r.beacon);
-    if (i >= 0) BEACONS.splice(i, 1);
-    if (r.plan) { state.group.remove(r.plan); r.plan.geometry.dispose(); r.plan.material.dispose(); }
-  }
-  for (const rec of [...simInfoEls]) {
-    if (rec.state === state) { rec.el.remove(); simInfoEls.delete(rec); }
-  }
-  state.robots = [];
-}
-function applySimRobots() {
-  for (const [st, name] of [[demo2State, '2号楼'], [demo6State, '6号楼']]) {
-    if (!st.active) continue;
-    if (showSimRobots && !st.robots.length) {
-      spawnSimRobots(st, name, st.bbox, st.bbox.min.y, `${name}模拟`);
-    } else if (!showSimRobots && st.robots.length) {
-      removeSimRobots(st);
-    }
-  }
-}
-// 总览 X 光模拟：建筑透明度 ≤ 80% 且「显示模拟机器人」打开时，在 2/6 号楼内生成模拟机器人，
-// 沿 CAD 墙体路径移动并穿透半透明楼体显示（与透视模式共用同一套生成/寻路逻辑）
-const xraySimState = { active: false, robots: [], group: null, plates: new Map(), selectedFloor: null, token: 0 };
-function stopXraySim() {
-  xraySimState.token++;
-  xraySimState.active = false;
-  removeSimRobots(xraySimState);
-  if (xraySimState.group) {
-    disposeDemoSubtree(xraySimState.group, '6号楼');
-    scene.remove(xraySimState.group);
-    xraySimState.group = null;
-  }
-}
-async function syncXraySim() {
-  const want = robotXray.on && showSimRobots;
-  if (want === xraySimState.active) return;
-  if (!want) { stopXraySim(); return; }
-  const st = xraySimState;
-  st.active = true;
-  const token = ++st.token;
-  st.group = new THREE.Group();
-  scene.add(st.group);
-  for (const name of ['2号楼', '6号楼']) {
-    // 精模与中控楼层目录就绪后才有层高 / CAD 配准
-    const t0 = Date.now();
-    while (!(realBuildings.get(name) && floorInfoFor(name)) && Date.now() - t0 < 20000) {
-      await new Promise((r) => setTimeout(r, 500));
-      if (token !== st.token) return;
-    }
-    const node = realBuildings.get(name);
-    if (!node) continue;
-    const calibrated = floorInfoFor(name) ? await calibrateBuilding(name) : null;
-    if (token !== st.token) return;
-    const bbox = new THREE.Box3().setFromObject(node);
-    const before = st.robots.length;
-    spawnSimRobots(st, name, bbox, bbox.min.y, `${name}总览模拟`);
-    // 未配准时不建寻路栅格（否则错误轴向会被缓存进 floorGrids），退回楼体范围内漫游
-    if (!calibrated) for (let i = before; i < st.robots.length; i++) st.robots[i].gridInit = true;
-  }
-}
-$('tg-sim').addEventListener('change', () => {
-  showSimRobots = $('tg-sim').checked;
-  applySimRobots();
-  syncXraySim();
-  if (fpState.building) fpDraw(false);
-});
 // 点击头部元杰 logo：退出透视/巡航，返回初始总览视角
 $('logo-home-btn').onclick = () => {
   if (demo2State.active) stopFocusDemo(demo2State);
@@ -5624,7 +5457,6 @@ function stopFocusDemo(state) {
   state.active = false;
   exitDemo2Focus();
   setDemoBack(false);
-  removeSimRobots(state);
   state.bbox = null;
   if (state.source) { state.source.visible = true; state.source = null; }
   if (state.signGroup) { state.signGroup.visible = true; state.signGroup = null; }
@@ -5648,7 +5480,7 @@ function stopFocusDemo(state) {
   refreshLiveMarkers();   // 退出后解除按层过滤
   closeFloorPlan();
   const btn = $(FOCUS_BTN[name]);
-  if (btn) { btn.classList.remove('on'); btn.textContent = `透视 ${name}（双机模拟）`; }
+  if (btn) { btn.classList.remove('on'); btn.textContent = `透视 ${name}`; }
   if (overviewCam) flyToPos(overviewCam.pos, overviewCam.look);
 }
 
@@ -6515,9 +6347,7 @@ function fpCollectRobots() {
   const out = [];
   const bname = fpState.building;
   if (bname === '6号楼') {
-    demo6State.robots.forEach((r) => out.push({ x: r.obj.position.x, z: r.obj.position.z, y: r.obj.position.y, floor: r.floor, label: r.name ? '模拟·' + r.name : '模拟机器人', kind: 'sim' }));
   } else if (bname === '2号楼') {
-    demo2State.robots.forEach((r) => out.push({ x: r.obj.position.x, z: r.obj.position.z, y: r.obj.position.y, floor: r.floor, label: r.name ? '模拟·' + r.name : '模拟机器人', kind: 'sim' }));
   }
   for (const [rid, mk] of liveMarkers) {
     if (!mk.obj.visible) continue;
@@ -6636,12 +6466,6 @@ function fpDraw(force) {
     flEl.textContent = r.floor + 'F';
     row.appendChild(dot);
     row.appendChild(nm);
-    if (r.kind === 'sim') {
-      const tag = document.createElement('span');
-      tag.className = 'sim-tag';
-      tag.textContent = '模拟';
-      row.appendChild(tag);
-    }
     row.appendChild(flEl);
     row.onclick = () => fpFly(r);
     listEl.appendChild(row);
@@ -6676,7 +6500,6 @@ window.__dt = {
   get liveMarkers() { return liveMarkers; },
   get demo2State() { return demo2State; },
   get demo6State() { return demo6State; },
-  get xraySimState() { return xraySimState; },
   cadPlanFor, floorInfoFor, modelBandFrame, floorFrame, calibrateBuilding, FLOOR_FIT,
   liveFloorFrame, cadPlanSync, stableBand, prepareShell, focusVeil,
   refreshLiveMarkers, buildingTransformFor,
@@ -7198,12 +7021,6 @@ function updateOccluderNeed() {
   for (const mk of liveMarkers.values()) {
     if (mk.obj && occFrustum.containsPoint(mk.obj.position)) { need = true; break; }
   }
-  if (!need) {
-    const sims = (typeof xraySimState !== 'undefined' && xraySimState && xraySimState.robots) || [];
-    for (const r of sims) {
-      if (r.obj && r.obj.visible && occFrustum.containsPoint(r.obj.position)) { need = true; break; }
-    }
-  }
   if (need !== occWanted) { occWanted = need; realGroup.visible = need; }
 }
 
@@ -7367,7 +7184,6 @@ function animate() {
   }
   stepSimRobots(demo6State, dt);
   stepSimRobots(demo2State, dt);
-  stepSimRobots(xraySimState, dt);
   updateSimInfoWindows();
   updateFocusElevator(demo6State, dt);
   holoMat.uniforms.uTime.value = elapsed;
