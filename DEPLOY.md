@@ -43,8 +43,8 @@ node server.js          # 默认 8080，可用 PORT=8099 换端口
 git pull --no-edit            # 先同步同事改动
 git status                    # 确认要发布的内容
 node --check digital-twin/server.js   # server.js 语法
-# index.html 内联模块语法：
-node --input-type=module -e "import fs from 'node:fs';import{spawnSync}from'node:child_process';const h=fs.readFileSync('digital-twin/index.html','utf8');const r=spawnSync(process.execPath,['--input-type=module','--check'],{input:h.match(/<script type=\"module\">([\\s\\S]*?)<\\/script>/)[1],encoding:'utf8'});if(r.status)throw new Error(r.stderr);console.log('OK')"
+# 前端主程序语法（app.js 已从 index.html 拆出）：
+node --input-type=module --check < digital-twin/app.js
 ```
 
 ### 4.2 逐文件哈希对比（只传有变化的文件）
@@ -93,9 +93,9 @@ curl -o /dev/null -w '%{http_code}' http://121.41.198.247:8080/digital-twin/twin
 
 页面可开浏览器验证：总览视角、自动巡航按钮、右侧机器人实时状态列表、2/6 号楼透视与返回。
 
-### 4.5 Unity 高保真包（webgl/，不在仓库里）
+### 4.6 Unity 高保真包（webgl/，不在仓库里）
 
-`digital-twin/webgl/` 有 140MB，被 `.gitignore` 排除，**不会随 git 走**，必须单独同步：
+`digital-twin/webgl/` 约 334MB，被 `.gitignore` 排除，**不会随 git 走**，必须单独同步：
 
 ```bash
 # 1) 传包（排除本地预压缩产物，到服务器再压）
