@@ -1507,6 +1507,17 @@ function poseOutsideBuilding(loc) {
 function readyPose(r) {
   const loc = readyPoseRaw(r);
   if (!loc) return null;
+  const floor = liveState.floors.get(loc.sceneId + '/' + loc.floorKey);
+  // 模型里没有这层（B1 之类的设备、或超出模型的楼层）就没法落位：
+  // 按帧算出来会跑到地下或楼顶上空，不如老实显示未定位
+  const info = floor && floorInfoFor(floor.buildingName);
+  if (info && !info.floors.includes(floor.floorNumber)) {
+    if (!r.__floorLogged) {
+      r.__floorLogged = true;
+      console.warn('[定位] 模型里没有该楼层，已忽略', r.name || r.robotId, floor.buildingName, floor.floorNumber);
+    }
+    return null;
+  }
   if (poseOutsideBuilding(loc)) {
     if (!r.__outsideLogged) {
       r.__outsideLogged = true;
@@ -1638,6 +1649,27 @@ function liveFloorFrame(name, n) {
   return frame;
 }
 
+// 2/6 号楼必须等「该层 CAD 平面」：楼板、墙线、真机共用同一套变换，才不会各走各的。
+// 平面还没拉下来时先把车藏起来（后台去取），不能先用 bbox 近似顶上——两套变换会让同一台车
+// 在总览和透视里落在不同位置。
+const frameReq = new Set();
+const noFrameFloors = new Set();
+function requestFloorFrame(floor) {
+  const key = floor.buildingName + '/' + floor.floorNumber;
+  if (frameReq.has(key)) return;
+  frameReq.add(key);
+  cadPlanFor(floor.buildingName, floor.floorNumber)
+    .then((plan) => {
+      if (!plan) {
+        noFrameFloors.add(key);
+        console.warn('[定位] 该层没有 CAD 平面，退回近似映射', key);
+      } else {
+        liveFrameCache.delete(key);
+      }
+    })
+    .catch(() => {})
+    .finally(() => { frameReq.delete(key); refreshLiveMarkers(); });
+}
 function refreshLiveMarkers() {
   for (const [rid, mk] of liveMarkers) {
     const r = liveState.robots.get(rid);
@@ -1645,16 +1677,21 @@ function refreshLiveMarkers() {
     if (!loc) { removeLiveMarker(rid); continue; }
     const floor = liveState.floors.get(loc.sceneId + '/' + loc.floorKey);
     const xf = floor && buildingTransformFor(floor);
-    if (!xf) { mk.obj.visible = false; continue; }
+    if (!floor || !xf) { mk.obj.visible = false; continue; }
     const p = loc.cadPose;
-    // 优先用「该层套件」的变换：楼板/墙体/真机共用一套坐标，才不会各走各的；
-    // 透视中直接用会话里的帧，总览下用同一套公式（CAD 平面已缓存时）现算。
     const st = floor.buildingName === '2号楼' ? demo2State : floor.buildingName === '6号楼' ? demo6State : null;
-    const fr = st?.frames?.get(floor.floorNumber) || liveFloorFrame(floor.buildingName, floor.floorNumber);
+    const key = floor.buildingName + '/' + floor.floorNumber;
+    const hasPlan = !!FLOOR_FIT[floor.buildingName];
+    let fr = st?.frames?.get(floor.floorNumber) || null;
+    if (!fr && hasPlan && !noFrameFloors.has(key)) {
+      fr = liveFloorFrame(floor.buildingName, floor.floorNumber);
+      if (!fr) { requestFloorFrame(floor); mk.obj.visible = false; continue; }  // 平面在路上，先不画
+    }
     if (fr) {
       const [wx, wz] = fr.toWorld(p.x, p.y);
       mk.obj.position.set(wx, fr.y + 0.8, wz);
     } else {
+      // 其它楼栋（没有 CAD 平面）沿用 bbox 近似；2/6 号楼只有在确认这层没平面时才走到这里
       mk.obj.position.set(
         xf.cx + (p.x - xf.cadCX) * xf.s,
         xf.baseY + ((floor.floorNumber ?? 1) - 1) * (floorInfoFor(floor.buildingName)?.h || 3.8) + 0.8,
@@ -2155,6 +2192,10 @@ function robotLocText(r) {
     if (f) return f.buildingName + ' ' + f.floorNumber + 'F';
   }
   if (poseOutsideBuilding(readyPoseRaw(r))) return '定位异常·超出楼体';
+  const raw = readyPoseRaw(r);
+  const rf = raw && liveState.floors.get(raw.sceneId + '/' + raw.floorKey);
+  const rfInfo = rf && floorInfoFor(rf.buildingName);
+  if (rfInfo && !rfInfo.floors.includes(rf.floorNumber)) return '定位异常·该层无模型';
   const lc = (r.cadLocations || [])[0];
   return ROBOT_REASON_TEXT[lc && lc.reasonCode] || (lc && lc.reasonCode) || '未定位';
 }
@@ -4459,6 +4500,7 @@ async function calibrateBuilding(name) {
   fit.sx = fit.sz = 1;
   fit.ox = fit.oz = 0;
   fit.calibrated = true;
+  liveFrameCache.clear();   // 轴向可能变了，已经算好的帧作废，否则总览和透视会各用一套
   const picked = fit.swap ? swapped : direct;
   console.log('[配准]', name, 'swap', fit.swap, 'scale 1(m)', '轴向溢出', picked.overflow.toFixed(1) + 'm', '贴合余量', picked.slack.toFixed(1) + 'm', '样本层', samples.length);
   return fit;
@@ -5548,9 +5590,6 @@ function buildFloorChips() {
 function fpCollectRobots() {
   const out = [];
   const bname = fpState.building;
-  if (bname === '6号楼') {
-  } else if (bname === '2号楼') {
-  }
   for (const [rid, mk] of liveMarkers) {
     if (!mk.obj.visible) continue;
     const r = liveState.robots.get(rid);
@@ -5615,6 +5654,8 @@ function fpDraw(force) {
     ctx.font = '13px "Microsoft YaHei", sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText('选择楼层查看平面', W / 2, H / 2);
+    // 整栋模式也要列机器人，否则站在整栋视角看不到楼里有哪些车
+    fpRenderRobotList(all, true);
     return;
   }
   ctx.strokeStyle = 'rgba(140,220,255,.6)';
@@ -5634,14 +5675,6 @@ function fpDraw(force) {
     ctx.strokeStyle = 'rgba(140,220,255,.6)';
   }
   const cur = all.filter((r) => r.floor === fl.n);
-  const listEl = $('fp-robots');
-  listEl.innerHTML = '';
-  if (!cur.length) {
-    const d = document.createElement('div');
-    d.className = 'empty';
-    d.textContent = '当前楼层暂无机器人';
-    listEl.appendChild(d);
-  }
   for (const r of cur) {
     const px = xf.X(r.x), py = xf.Y(r.z);
     const col = r.kind === 'sim' ? '77,195,255' : '76,217,138';
@@ -5657,6 +5690,21 @@ function fpDraw(force) {
     ctx.beginPath();
     ctx.arc(px, py, 2.6, 0, Math.PI * 2);
     ctx.fill();
+  }
+  fpRenderRobotList(cur, false);
+}
+// 平面图右侧的机器人清单：整栋模式下列出全部，选层后只列该层
+function fpRenderRobotList(list, whole) {
+  const listEl = $('fp-robots');
+  listEl.innerHTML = '';
+  if (!list.length) {
+    const d = document.createElement('div');
+    d.className = 'empty';
+    d.textContent = whole ? '整栋暂无机器人' : '当前楼层暂无机器人';
+    listEl.appendChild(d);
+    return;
+  }
+  for (const r of list) {
     const row = document.createElement('div');
     row.className = 'fr';
     const dot = document.createElement('i');
