@@ -555,7 +555,8 @@ const W = 5898 / 10.5, H = 3035 / 10.5;              // 场地尺寸(米) 561.7 
 
 // ---------- 场景 ----------
 const app = document.getElementById('app');
-const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+// powerPreference 让浏览器优先用独显（Windows 双显卡机器上默认可能挑核显）
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
 renderer.setSize(window.innerWidth, window.innerHeight);
 app.appendChild(renderer.domElement);
@@ -6819,17 +6820,29 @@ function setUnityProgress(p) {
 function ensureUnity() {
   if (UNITY.instance) return Promise.resolve(UNITY.instance);
   if (UNITY.pending) return UNITY.pending;
-  UNITY.pending = new Promise((resolve, reject) => {
+  UNITY.pending = (async () => {
+    // 构建版本号（build.json 由 precompress.js 生成）：URL 带上 ?v=<hash> 后，
+    // 服务端对这些文件返回 immutable 长缓存 —— 浏览器会真正落盘，换包时版本变、URL 变，自动失效。
+    let ver = '';
+    try {
+      const r = await fetch(UNITY_BUILD + 'build.json', { cache: 'no-cache' });
+      if (r.ok) ver = (await r.json()).version || '';
+    } catch (_) { /* 没有清单就退回原来的协商缓存 */ }
+    const q = ver ? '?v=' + ver : '';
+    // 必须是绝对 URL：Unity 自带的 IndexedDB 缓存只在 url.match("^https?://") 时才启用，
+    // 传相对路径的话 123MB 的 .data 每次刷新都会重新下载（浏览器 HTTP 缓存也不收这么大的条目）。
+    const ABS = new URL(UNITY_BUILD, location.href).href;
+    return new Promise((resolve, reject) => {
     const canvas = document.getElementById('unity-canvas');
     const s = document.createElement('script');
-    s.src = UNITY_BUILD + 'SmartHospital.loader.js';
+    s.src = ABS + 'SmartHospital.loader.js' + q;
     s.onload = async () => {
       try {
         const inst = await window.createUnityInstance(canvas, {
-          dataUrl: UNITY_BUILD + 'SmartHospital.data',
-          frameworkUrl: UNITY_BUILD + 'SmartHospital.framework.js',
-          codeUrl: UNITY_BUILD + 'SmartHospital.wasm',
-          streamingAssetsUrl: UNITY_ROOT + 'StreamingAssets',
+          dataUrl: ABS + 'SmartHospital.data' + q,
+          frameworkUrl: ABS + 'SmartHospital.framework.js' + q,
+          codeUrl: ABS + 'SmartHospital.wasm' + q,
+          streamingAssetsUrl: new URL(UNITY_ROOT + 'StreamingAssets', location.href).href,
           companyName: 'DefaultCompany',
           productName: 'SmartHospital',
           productVersion: '0.1',
@@ -6844,7 +6857,8 @@ function ensureUnity() {
     };
     s.onerror = () => reject(new Error('Unity loader 加载失败'));
     document.body.appendChild(s);
-  });
+    });
+  })();
   return UNITY.pending;
 }
 

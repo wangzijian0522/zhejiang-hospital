@@ -118,7 +118,11 @@ const zipCache = new Map();
 // 缓存策略：第三方与 vendor 一年不变；数据 10 分钟；页面与模型 no-cache 走 ETag。
 // 模型会被整体替换，若给 max-age 客户端在过期前根本不回源，换模型后刷新仍是旧的；
 // 这里强制每次校验（ETag 含 size+mtime），文件一动就拿到新的。
-function cachePolicy(urlPath) {
+function cachePolicy(urlPath, req) {
+  // 构建产物带版本号（?v=hash）时可以让浏览器长期缓存：换包 → 版本变 → URL 变 → 自动失效
+  if (req && /[?&]v=[\w-]+/.test(req.url || '') && urlPath.includes('/webgl/')) {
+    return 'public, max-age=31536000, immutable';
+  }
   if (urlPath.startsWith('/node_modules/') || urlPath.startsWith('/digital-twin/vendor/')) {
     return 'public, max-age=31536000, immutable';
   }
@@ -130,10 +134,26 @@ function cachePolicy(urlPath) {
 
 function serveStatic(req, res, file, urlPath, st) {
   const ext = path.extname(file).toLowerCase();
-  const etag = 'W/"' + st.size.toString(16) + '-' + Math.floor(st.mtimeMs).toString(16) + '"';
+  // ETag 必须带上编码：同一个文件用 br 和不用 br 是两份不同的响应体，
+  // 否则浏览器会拿早期缓存的未压缩版本一直 304 命中，预压缩永远不生效。
+  const baseTag = st.size.toString(16) + '-' + Math.floor(st.mtimeMs).toString(16);
+  const acceptEnc = String(req.headers['accept-encoding'] || '');
+  // 注意：Chrome 在 http://（非安全来源）下不发 br，只发 gzip；localhost 才发 br。
+  // 所以大文件除了 .br 还要有 .gz 兜底，否则走 HTTP 的用户拿到的还是原始 123MB。
+  const preBrPath = file + '.br';
+  const preGzPath = file + '.gz';
+  let preBrSize = 0, preGzSize = 0;
+  if (!COMPRESSIBLE.has(ext)) {
+    if (/\bbr\b/.test(acceptEnc)) { try { preBrSize = fs.statSync(preBrPath).size; } catch (_) {} }
+    if (!preBrSize && /\bgzip\b/.test(acceptEnc)) { try { preGzSize = fs.statSync(preGzPath).size; } catch (_) {} }
+  }
+  const usePre = preBrSize > 0 ? 'br' : preGzSize > 0 ? 'gzip' : null;
+  const canZip = !usePre && COMPRESSIBLE.has(ext) && st.size > 1024 && st.size < 8 * 1024 * 1024;
+  const enc = usePre ? usePre : !canZip ? null : /\bbr\b/.test(acceptEnc) ? 'br' : /\bgzip\b/.test(acceptEnc) ? 'gzip' : null;
+  const etag = 'W/"' + baseTag + (enc ? '-' + enc : '') + '"';
   const headers = {
     'Content-Type': MIME[ext] || 'application/octet-stream',
-    'Cache-Control': cachePolicy(urlPath),
+    'Cache-Control': cachePolicy(urlPath, req),
     'ETag': etag,
     'Last-Modified': st.mtime.toUTCString(),
     'Vary': 'Accept-Encoding',
@@ -152,25 +172,15 @@ function serveStatic(req, res, file, urlPath, st) {
     res.end();
     return;
   }
-  const accept = String(req.headers['accept-encoding'] || '');
   // 大文件（Unity 的 .data 129MB / .wasm 17MB）现场压缩不现实，改用预先压好的同名 .br。
   // 生成方式：node digital-twin/scripts/precompress.js
-  if (/\bbr\b/.test(accept) && !COMPRESSIBLE.has(ext)) {
-    const preBr = file + '.br';
-    try {
-      const bst = fs.statSync(preBr);
-      if (bst.size > 0) {
-        headers['Content-Encoding'] = 'br';
-        headers['Content-Length'] = bst.size;
-        headers['Vary'] = 'Accept-Encoding';
-        res.writeHead(200, headers);
-        fs.createReadStream(preBr).pipe(res);
-        return;
-      }
-    } catch (_) { /* 没有预压缩文件就走原始传输 */ }
+  if (usePre) {
+    headers['Content-Encoding'] = usePre;
+    headers['Content-Length'] = usePre === 'br' ? preBrSize : preGzSize;
+    res.writeHead(200, headers);
+    fs.createReadStream(usePre === 'br' ? preBrPath : preGzPath).pipe(res);
+    return;
   }
-  const canZip = COMPRESSIBLE.has(ext) && st.size > 1024 && st.size < 8 * 1024 * 1024;
-  const enc = !canZip ? null : /\bbr\b/.test(accept) ? 'br' : /\bgzip\b/.test(accept) ? 'gzip' : null;
   if (!enc) {
     headers['Content-Length'] = st.size;
     res.writeHead(200, headers);
