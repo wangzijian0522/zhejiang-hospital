@@ -538,6 +538,10 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+
+// Unity 高保真模式开关：必须在任何提前执行的 UI 初始化代码之前声明
+// （周边建筑开关、画质初始化都会读它）
+let UNITY_ACTIVE = false;
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { CITY } from './data/city.js';
 import { CONTEXT } from './data/context.js';
@@ -3891,12 +3895,17 @@ buildCity();
 buildRoofProps();
 darkCity();
 makeVignette();
-surroundGroup.visible = $('tg-surround').checked;
-$('tg-surround').onchange = (e) => {
-  surroundGroup.visible = e.target.checked;
-  if (UNITY_ACTIVE) pushHangzhouOpacity();   // 高保真模式下由 Unity 侧把杭州模型淡出/恢复
-};
-// 关掉「周边建筑」= 只剩医院：Unity 端把杭州模型不透明度打到 0
+// 周边建筑有两套来源，互斥：
+//   · 高保真模式：周边完全由 Unity 的"杭州"模型渲染，我们自己的程序化城市必须保持隐藏，
+//     开关只调 SetHangzhouOpacity（1 显示 / 0 透明）
+//   · 精模模式：Unity 不参与，开关只切我们自己的 surroundGroup
+function applySurroundVisibility() {
+  const on = $('tg-surround').checked;
+  surroundGroup.visible = on && !UNITY_ACTIVE;
+  if (UNITY_ACTIVE) pushHangzhouOpacity();
+}
+$('tg-surround').onchange = () => applySurroundVisibility();
+applySurroundVisibility();
 function pushHangzhouOpacity() {
   if (!UNITY.on || !UNITY.ready || !UNITY.instance) return;
   const on = $('tg-surround').checked;
@@ -3909,8 +3918,6 @@ syncGreet();
 
 // ---------- 画质档位：自动按帧率，手动可切高/中/低 ----------
 const QUALITY = { mode: 'auto', value: 'high', done: false, started: false, frames: 0, t0: 0 };
-// Unity 高保真模式状态：画质初始化早于 UNITY 常量定义，这里单独用提前声明的开关
-let UNITY_ACTIVE = false;
 const UNITY_SCALE = { auto: 1, high: 1, medium: 0.85, low: 0.7 };
 function applyQuality(q) {
   QUALITY.value = q;
