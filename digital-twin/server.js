@@ -153,6 +153,22 @@ function serveStatic(req, res, file, urlPath, st) {
     return;
   }
   const accept = String(req.headers['accept-encoding'] || '');
+  // 大文件（Unity 的 .data 129MB / .wasm 17MB）现场压缩不现实，改用预先压好的同名 .br。
+  // 生成方式：node digital-twin/scripts/precompress.js
+  if (/\bbr\b/.test(accept) && !COMPRESSIBLE.has(ext)) {
+    const preBr = file + '.br';
+    try {
+      const bst = fs.statSync(preBr);
+      if (bst.size > 0) {
+        headers['Content-Encoding'] = 'br';
+        headers['Content-Length'] = bst.size;
+        headers['Vary'] = 'Accept-Encoding';
+        res.writeHead(200, headers);
+        fs.createReadStream(preBr).pipe(res);
+        return;
+      }
+    } catch (_) { /* 没有预压缩文件就走原始传输 */ }
+  }
   const canZip = COMPRESSIBLE.has(ext) && st.size > 1024 && st.size < 8 * 1024 * 1024;
   const enc = !canZip ? null : /\bbr\b/.test(accept) ? 'br' : /\bgzip\b/.test(accept) ? 'gzip' : null;
   if (!enc) {

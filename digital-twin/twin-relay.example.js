@@ -147,6 +147,30 @@ class TwinRelay {
     return this.token.value;
   }
 
+  // 任务统计（GET /openTwin/v1/workspaces/{ws}/statistics）
+  // 返回原始响应体：{code:0, data:{summary, trend:{totals, buckets[]}}}
+  async getStatistics({ startTime, endTime, granularity }) {
+    if (!isConfigured()) throw new Error('中控凭证未配置');
+    const token = await this.getAccessToken();
+    const qs = new URLSearchParams({
+      startTime,
+      endTime,
+      granularity: granularity === 'hour' ? 'hour' : 'day',
+    });
+    const res = await fetch(`${CFG.base}/openTwin/v1/workspaces/${CFG.workspaceId}/statistics?${qs}`, {
+      headers: { Authorization: 'Bearer ' + token },
+    });
+    let body = null;
+    try { body = await res.json(); } catch (_) {}
+    if (!res.ok) {
+      const err = new Error('statistics http ' + res.status);
+      err.status = res.status;
+      err.body = body;
+      throw err;
+    }
+    return body;
+  }
+
   // 下载版本化 CAD 几何（lines/texts）
   async getResource(resourceId) {
     if (!isConfigured()) throw new Error('中控凭证未配置');
@@ -244,7 +268,11 @@ class TwinRelay {
 function attachTwinRelay(server) {
   if (!isConfigured()) {
     console.warn('[twin-relay] 中控凭证未配置：复制 digital-twin/twin-relay.example.js 为 twin-relay.js 并填入凭证后重启服务。');
-    return { configured: false, getResource: async () => { throw new Error('中控凭证未配置'); } };
+    return {
+      configured: false,
+      getResource: async () => { throw new Error('中控凭证未配置'); },
+      getStatistics: async () => { throw new Error('中控凭证未配置'); },
+    };
   }
   const { WebSocketServer } = require('ws');
   const wss = new WebSocketServer({ server, path: '/twin' });

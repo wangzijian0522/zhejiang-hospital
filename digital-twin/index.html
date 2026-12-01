@@ -302,8 +302,9 @@
   #unity-vignette { position: fixed; inset: 0; z-index: 0; display: none; pointer-events: none;
     background: radial-gradient(ellipse 78% 72% at 50% 46%, rgba(2,8,16,0) 42%, rgba(2,8,16,.30) 72%, rgba(2,8,16,.62) 100%); }
   #app { z-index: 1; }
-  #unity-progress { position: fixed; inset: 0; z-index: 120; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: rgba(4,8,14,.92); color: #cfe0f2; font-size: 14px; letter-spacing: 1px; }
-  #unity-progress.show { display: flex; }
+  #unity-progress { position: fixed; inset: 0; z-index: 120; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: rgba(4,8,14,.96); color: #cfe0f2; font-size: 14px; letter-spacing: 1px; opacity: 0; transition: opacity .5s ease; }
+  #unity-progress.show { display: flex; opacity: 1; }
+  #unity-progress.fade { display: flex; opacity: 0; pointer-events: none; }
   #unity-progress .up-title { font-size: 18px; font-weight: 700; color: #fff; }
   #unity-progress .up-bar { width: 320px; height: 4px; border-radius: 2px; background: rgba(127,212,255,.18); overflow: hidden; }
   #unity-progress .up-bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg,#2e9fba,#7fd4ff); transition: width .2s; }
@@ -6993,7 +6994,14 @@ async function enterUnity() {
   }
   try {
     await ensureUnity();
-    prog.classList.remove('show');
+    // Unity 起来后先别急着揭幕：等它真正出画（首帧着色器编译 + 我们的遮挡层应用完）再淡出，
+    // 否则会先看到 Unity 自己的启动动画/黑屏闪一下
+    refreshUnityOccluders();
+    setTimeout(() => {
+      if (!UNITY.on) return;
+      prog.classList.add('fade');
+      setTimeout(() => { prog.classList.remove('show', 'fade'); }, 520);
+    }, 900);
     initUnityCameraLimits();
     setUnityRenderScale(UNITY_SCALE[QUALITY.value] ?? 1);
     pushUnityPose(true);
@@ -7292,6 +7300,9 @@ function animate() {
   renderer.render(scene, camera);
 }
 animate();
+
+// 模型和高保真底图并行加载：Unity 包 130MB，串行等于白等 20 秒
+if (UNITY_AUTO) setTimeout(() => maybeAutoUnity(), 1200);
 
 // 帧率指示：独立 rAF 计数（主线程被 Unity 占满时这个数会同步掉下来，正好反映真实体感）
 (function fpsMeter() {
