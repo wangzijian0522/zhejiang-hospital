@@ -43,15 +43,6 @@ const KEY_FIELD = {
   paths: 'pathId',
   elevators: 'controllerId',
 };
-// TEMP-TEST: 注入一台就位测试机器人，验证前端绘制管线（仅测试用）
-const FAKE_ROBOT = process.env.TWIN_TEST_FAKE === '1' ? {
-  robotId: 'TEST-1', sn: 'TEST', name: '测试送药车', brand: 'yj', model: 'YJ-Drug-01', enabled: true, dataSource: 'simulation',
-  state: { onlineStatus: 'online', operationStatus: 'free', batteryPercent: 90, isCharging: false, freshness: 'fresh', observedAt: null, deviceReportedAt: null, reasonCode: null },
-  map: { mapAssetId: null, nativeMapName: null, resolutionStatus: 'resolved', reasonCode: null },
-  cadLocations: [{ sceneId: '1', buildingId: 'A', floorKey: 'A-1', coordinateSystem: 'cad-local-xy-m-v1', projectionStatus: 'ready', reasonCode: null, cadPose: { x: 0, y: 0, yawRad: 0.5 }, observedAt: null, mapAssetId: null }],
-  currentTaskRef: null, taskRefs: [],
-} : null;
-
 function keyOf(col, e) {
   if (col === 'floors') return e.sceneId + '/' + e.floorKey;
   if (col === 'mapRegistrations') return e.sceneId + '/' + e.mapAssetId;
@@ -66,7 +57,6 @@ class TwinRelay {
     this.viewers = new Set();
     this.mirror = { catalogVersion: null, coordinateEpoch: null, entities: {} };
     COLLECTIONS.forEach((c) => { this.mirror.entities[c] = new Map(); });
-    if (FAKE_ROBOT) this.mirror.entities.robots.set(FAKE_ROBOT.robotId, FAKE_ROBOT);
     this.reconnectDelay = 1000;
     this.reconnectTimer = null;
     this.authenticated = false;
@@ -249,10 +239,6 @@ class TwinRelay {
       const e = msg.data.entities;
       COLLECTIONS.forEach((c) => { this.mirror.entities[c].clear(); });
       COLLECTIONS.forEach((c) => (e[c] || []).forEach((x) => this.mirror.entities[c].set(keyOf(c, x), x)));
-      if (FAKE_ROBOT) {
-        this.mirror.entities.robots.set(FAKE_ROBOT.robotId, FAKE_ROBOT);
-        (e.robots || (e.robots = [])).push(FAKE_ROBOT);
-      }
     }
     if (type === 'state.delta' && msg.data) {
       const up = msg.data.upserts || {}, rm = msg.data.removes || {};
