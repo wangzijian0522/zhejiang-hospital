@@ -335,7 +335,7 @@
     </div>
     <div class="panel-row">
       <span class="lb">显示周边建筑</span>
-      <span class="seg"><button data-k="tg-surround" data-v="1" class="on">显示</button><button data-k="tg-surround" data-v="0">关闭</button></span>
+      <span class="seg"><button data-k="tg-surround" data-v="1">显示</button><button data-k="tg-surround" data-v="0" class="on">关闭</button></span>
     </div>
     <div class="panel-row">
       <span class="lb">显示建筑标记</span>
@@ -393,7 +393,7 @@
         <label><input type="checkbox" id="tg-tex" checked> 总平纹理</label>
         <label><input type="checkbox" id="tg-map" checked> 卫星底图</label>
         <div class="tg-group">城市环境</div>
-        <label><input type="checkbox" id="tg-surround" checked> 周边建筑</label>
+        <label><input type="checkbox" id="tg-surround"> 周边建筑</label>
         <label><input type="checkbox" id="tg-road" checked> 路网</label>
         <label><input type="checkbox" id="tg-water" checked> 水系</label>
         <label><input type="checkbox" id="tg-green" checked> 绿地/公园</label>
@@ -582,7 +582,7 @@ controls.addEventListener('start', () => { flyTarget = null; });
 controls.target.set(0, 20, 0);
 controls.maxPolarAngle = Math.PI * 0.495;
 controls.minDistance = 30;
-controls.maxDistance = 1000; // 视角最多拉到 1km 以内
+controls.maxDistance = 380; // 最多拉到 380m，主体保持是院区
 controls.enableDamping = true;
 controls.mouseButtons = {
   LEFT: THREE.MOUSE.PAN,
@@ -844,10 +844,12 @@ function makeVignette() {
 // ---------- 视角范围限制 ----------
 // 城市体量只生成到 1.5km，再往外就是生成的边缘。这里把视点锁在院区附近：
 // 目标点（平移）最多离院区中心 PAN_R，相机最多离中心 CAM_R，外圈只允许看到一部分。
-const VIEW_LIMIT = { center: new THREE.Vector3(), panR: 430, camR: 1150 };
+// 把活动范围收到院区附近：目标点最多离中心 190m，机位水平不超出 520m，
+// 再配合 maxDistance 380，用户就转不离医院，画面里也始终以院区为主体
+const VIEW_LIMIT = { center: new THREE.Vector3(), panR: 190, camR: 520 };
 function syncViewLimit() {
   if (campusFocus) VIEW_LIMIT.center.set(campusFocus.x, 0, campusFocus.z);
-  controls.maxDistance = 900;
+  controls.maxDistance = 380;
 }
 function clampView() {
   const c = VIEW_LIMIT.center;
@@ -1596,10 +1598,11 @@ function loadRealModel() {
     const focus = computeCampusFocus() || new THREE.Vector3(0, 0, 0);
     if (vignettePlane) vignettePlane.position.set(focus.x, 0.6, focus.z);
     const rad = campusRadius;
-    const iv = new THREE.Vector3(-18.0, 106.4, 168.0);
+    // 构图按"院区占满画面"重新收：比供应商初始机位近约 12%，主塔楼居左、裙楼居中
+    const iv = new THREE.Vector3(-11, 99, 150);
     const it = new THREE.Vector3(41, 30, 16);
     flyToPos(iv, it);
-    controls.maxDistance = 1000; // 视角最多拉到 1km
+    controls.maxDistance = 380; // 最多拉到 380m，主体保持是院区
     overviewCam = { pos: iv, look: it };
     maybeAutoUnity(); // 先隐藏自有世界层再撤 loading，避免先看到一帧 glb
     hideLoader();
@@ -1816,7 +1819,7 @@ document.querySelectorAll('.weatherbox button').forEach((b) => {
   b.onclick = () => setWeather(b.dataset.w);
 });
 // ---------- 自动巡航（360° 逆时针环绕医院主体） ----------
-const cruiseState = { on: false, automatic: false, angle: 0, r: 400, h: 200, center: new THREE.Vector3(), startPos: new THREE.Vector3(), ease: 1 };
+const cruiseState = { on: false, automatic: false, angle: 0, r: 215, h: 120, center: new THREE.Vector3(), startPos: new THREE.Vector3(), ease: 1 };
 const cruiseTV = new THREE.Vector3();
 const cruiseButtons = [$('cruise-top-btn')];
 const CRUISE_SPEED = 0.12; // 弧度/秒，约 52 秒一圈
@@ -1847,8 +1850,10 @@ function startCruise(automatic = false) {
   const c = cruiseState.center.copy(sphere.center);
   const halfFov = Math.min(camera.fov * Math.PI / 360, Math.atan(Math.tan(camera.fov * Math.PI / 360) * camera.aspect));
   const distance = Math.min(controls.maxDistance, Math.max(100, sphere.radius / Math.sin(halfFov) * 1.15));
-  cruiseState.r = distance * Math.cos(Math.PI / 6);
-  cruiseState.h = distance * Math.sin(Math.PI / 6);
+  // 巡视轨道也收紧：按院区包围球算出来的距离通常有 300+ 米，院区在画面里太小，
+  // 这里直接钳到近景轨道，让医院始终占画面主体
+  cruiseState.r = Math.min(distance * Math.cos(Math.PI / 6), 215);
+  cruiseState.h = Math.min(distance * Math.sin(Math.PI / 6), 125);
   // 先按医院中心应用控制约束并清空惯性，缓入中暂停也不会跳动。
   const damping = controls.enableDamping;
   controls.enableDamping = false;
@@ -3884,7 +3889,16 @@ buildRoofProps();
 darkCity();
 makeVignette();
 surroundGroup.visible = $('tg-surround').checked;
-$('tg-surround').onchange = (e) => { surroundGroup.visible = e.target.checked; };
+$('tg-surround').onchange = (e) => {
+  surroundGroup.visible = e.target.checked;
+  if (UNITY_ACTIVE) pushHangzhouOpacity();   // 高保真模式下由 Unity 侧把杭州模型淡出/恢复
+};
+// 关掉「周边建筑」= 只剩医院：Unity 端把杭州模型不透明度打到 0
+function pushHangzhouOpacity() {
+  if (!UNITY.on || !UNITY.ready || !UNITY.instance) return;
+  const on = $('tg-surround').checked;
+  sendUnity('Main Camera', 'SetHangzhouOpacity', on ? 1 : 0);
+}
 // 前景虚拟人（APNG 吉祥物）：工作台设置「显示虚拟人」控制，默认显示
 function syncGreet() { $('greet-apng').style.display = $('tg-greet').checked ? '' : 'none'; }
 $('tg-greet').addEventListener('change', syncGreet);
@@ -7030,6 +7044,7 @@ async function enterUnity() {
       setTimeout(() => { prog.classList.remove('show', 'fade'); }, 700);
     }, 1200);
     initUnityCameraLimits();
+    pushHangzhouOpacity();
     setUnityRenderScale(UNITY_SCALE[QUALITY.value] ?? 1);
     pushUnityPose(true);
     pushUnityTime(true);
@@ -7087,7 +7102,7 @@ function pushUnityPose(force) {
 // 所以进模式后按我们的可视半径重设范围，并放开高度上限——否则两张画面越拉远差得越多。
 function initUnityCameraLimits() {
   if (!UNITY.ready || !UNITY.instance) return;
-  const R = 1000;                       // 我们的相机最远约 1km
+  const R = 600;                        // 与前端 520m 机位半径对齐，留一点余量
   const cx = 60, cz = 10;               // 院区中心（我们的世界）
   const corners = [[cx - R, cz - R], [cx + R, cz - R], [cx + R, cz + R], [cx - R, cz + R]]
     .map(([x, z]) => { const [ux, uz] = worldToUnity(x, z); return [Math.round(ux), 0, Math.round(uz)]; });
@@ -7098,7 +7113,7 @@ function initUnityCameraLimits() {
       center: [Math.round(ccx), 0, Math.round(ccz)],
     }));
     UNITY.instance.SendMessage('Main Camera', 'ConfigureCamera', JSON.stringify({
-      maxHeight: 1400, minHeight: 2, minPitch: 1, maxPitch: 89,
+      maxHeight: 900, minHeight: 10, minPitch: 1, maxPitch: 89,
     }));
   } catch (e) { /* 实例销毁中 */ }
 }
