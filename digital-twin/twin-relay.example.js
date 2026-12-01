@@ -227,6 +227,9 @@ class TwinRelay {
     try { msg = JSON.parse(raw); } catch (_) { return; }
     const type = msg.type;
     if (type === 'heartbeat' && msg.data && msg.data.pingId) {
+      // 注：上游对 pong 的字段校验很挑（试过 {type,pongId}、{type,data:{pingId}}、
+      // 完整信封三种写法，分别报 "pong pingId 不匹配" / "仅支持 pong" / "消息字段无效"），
+      // 这里保持最简写法，具体格式需向中控确认。
       try { this.upstream.send(JSON.stringify({ type: 'pong', pingId: msg.data.pingId })); } catch (_) {}
       return;
     }

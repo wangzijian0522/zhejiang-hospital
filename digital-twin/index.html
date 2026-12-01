@@ -6886,9 +6886,13 @@ function unityHover(name) {
 
 // 后期曝光：Unity 场景默认 0.5 EV，实测偏灰，这里默认 +0.75 EV，可在设置里微调
 const UNITY_EV_DEFAULT = 0.25;
+// 曝光值缓存：之前每帧都读 localStorage（同步调用，几十微秒到毫秒级），改成只在改动时读一次
+const UNITY_EV = {
+  value: (() => { try { const v = localStorage.getItem('dt.unity.ev.v2'); return v == null ? UNITY_EV_DEFAULT : +v; } catch { return UNITY_EV_DEFAULT; } })(),
+};
 function pushUnityExposure(force) {
   if (!UNITY.on || !UNITY.ready || !UNITY.instance) return;
-  const ev = +(localStorage.getItem('dt.unity.ev.v2') ?? UNITY_EV_DEFAULT);
+  const ev = UNITY_EV.value;
   if (!force && UNITY.lastEv === ev) return;
   UNITY.lastEv = ev;
   try { UNITY.instance.SendMessage('Main Camera', 'SetPostExposure', ev); } catch (e) { /* 实例销毁中 */ }
@@ -6897,7 +6901,7 @@ function pushUnityExposure(force) {
 const evSlider = $('unity-ev'), evVal = $('unity-ev-val');
 function syncEvUI() {
   if (!evSlider) return;
-  const ev = +(localStorage.getItem('dt.unity.ev.v2') ?? UNITY_EV_DEFAULT);
+  const ev = UNITY_EV.value;
   evSlider.value = String(Math.round(ev * 100));
   evVal.textContent = (ev >= 0 ? '+' : '') + ev.toFixed(2);
 }
@@ -6905,7 +6909,8 @@ if (evSlider) {
   evSlider.oninput = () => {
     const ev = +evSlider.value / 100;
     evVal.textContent = (ev >= 0 ? '+' : '') + ev.toFixed(2);
-    localStorage.setItem('dt.unity.ev.v2', String(ev));
+    UNITY_EV.value = ev;
+    try { localStorage.setItem('dt.unity.ev.v2', String(ev)); } catch (_) {}
     pushUnityExposure(true);
   };
   syncEvUI();
