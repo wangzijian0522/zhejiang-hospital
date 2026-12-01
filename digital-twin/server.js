@@ -235,6 +235,13 @@ const server = http.createServer((req, res) => {
     }).on('error', () => { res.writeHead(502); res.end('proxy error'); });
     return;
   }
+  // 两个固定入口，都指向同一份页面，由前端按路径决定渲染方式：
+  //   /digital-twin/unity  → Unity 高保真底图
+  //   /digital-twin/glb    → three.js 精模（不加载 Unity 包）
+  if (urlPath === '/digital-twin/unity' || urlPath === '/digital-twin/unity/'
+    || urlPath === '/digital-twin/glb' || urlPath === '/digital-twin/glb/') {
+    urlPath = '/digital-twin/index.html';
+  }
   if (urlPath === '/') urlPath = '/digital-twin/index.html';
   if (urlPath.endsWith('/')) urlPath += 'index.html';
   // 凭证与 dotfiles 永远不走静态资源，避免本地密钥被浏览器直接下载

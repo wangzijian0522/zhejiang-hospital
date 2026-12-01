@@ -6756,9 +6756,12 @@ const timer = new THREE.Timer();
 // ---------- Unity WebGL 高保真总览（底层画面）+ three.js 叠加层 ----------
 // 分工：Unity 只负责建筑/环境的画面；机器人、标签、拾取、透视仍在 three.js。
 // 相机以我们为准——Unity 没有读机位的接口，只能每帧把绝对值 SetCameraPose 下发。
-// 默认用 Unity 高保真底图（2026-11-28 第三版场景）：建筑/环境由 Unity 渲染，
-// 机器人、标签、拾取、透视仍在 three.js 叠加层。?gl 可回退到纯 three.js 精模。
-const UNITY_AUTO = !new URLSearchParams(location.search).has('gl');
+// 渲染方式由访问路径决定（同一份页面，两个入口）：
+//   /digital-twin/unity → Unity 高保真底图（建筑/环境由 Unity 渲染，机器人/标签/透视在 three.js 叠加层）
+//   /digital-twin/glb   → three.js 精模（不下载 Unity 包）
+//   /digital-twin/      → 默认走 Unity；?gl 也能临时回退精模
+const ROUTE_MODE = (location.pathname.match(/\/digital-twin\/(unity|glb)\b/) || [])[1] || null;
+const UNITY_AUTO = ROUTE_MODE ? ROUTE_MODE === 'unity' : !new URLSearchParams(location.search).has('gl');
 const UNITY_FOV = 60; // Unity 主相机垂直视野
 const UNITY_BUILD = '/digital-twin/webgl/SmartHospital/Build/';
 const UNITY_ROOT = '/digital-twin/webgl/SmartHospital/';
