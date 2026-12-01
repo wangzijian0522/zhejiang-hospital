@@ -303,14 +303,18 @@
   #unity-vignette { position: fixed; inset: 0; z-index: 0; display: none; pointer-events: none;
     background: radial-gradient(ellipse 78% 72% at 50% 46%, rgba(2,8,16,0) 42%, rgba(2,8,16,.30) 72%, rgba(2,8,16,.62) 100%); }
   #app { z-index: 1; }
-  #unity-progress { position: fixed; inset: 0; z-index: 120; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: rgba(4,8,14,.96); color: #cfe0f2; font-size: 14px; letter-spacing: 1px; opacity: 0; transition: opacity .5s ease; }
+  #unity-progress { position: fixed; inset: 0; z-index: 120; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: rgba(4,8,14,.97); color: #cfe0f2; font-size: 14px; letter-spacing: 1px; opacity: 0; transition: opacity .8s ease; }
   #unity-progress.show { display: flex; opacity: 1; }
   #unity-progress.fade { display: flex; opacity: 0; pointer-events: none; }
   #unity-progress .up-title { font-size: 18px; font-weight: 700; color: #fff; }
   #unity-progress .up-bar { width: 320px; height: 4px; border-radius: 2px; background: rgba(127,212,255,.18); overflow: hidden; }
   #unity-progress .up-bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg,#2e9fba,#7fd4ff); transition: width .2s; }
   #unity-progress .up-note { font-size: 12px; color: #7f9bb5; }
-  #unity-progress button { margin-top: 6px; padding: 6px 22px; border-radius: 16px; border: 1px solid rgba(0,229,255,.35); background: rgba(20,30,40,.85); color: #cfe0f2; cursor: pointer; letter-spacing: 2px; }
+  #unity-progress .up-spinner { width: 46px; height: 46px; border-radius: 50%;
+    border: 2px solid rgba(2,183,255,.18); border-top-color: #35d7ff; border-right-color: rgba(53,215,255,.55);
+    animation: up-spin 1s linear infinite; filter: drop-shadow(0 0 8px rgba(2,183,255,.45)); }
+  @keyframes up-spin { to { transform: rotate(360deg); } }
+  #unity-progress .up-title { font-size: 16px; font-weight: 600; letter-spacing: 6px; color: #cfeaff; }
 </style>
 </head>
 <body>
@@ -318,10 +322,10 @@
 <div id="unity-layer"><canvas id="unity-canvas"></canvas></div>
 <div id="unity-vignette"></div>
 <div id="unity-progress">
-  <div class="up-title">正在加载高保真场景</div>
+  <div class="up-spinner"></div>
+  <div class="up-title">加载中</div>
   <div class="up-bar"><i id="unity-bar"></i></div>
-  <div class="up-note"><span id="unity-pct">0%</span> · 首次约 150 MB，之后走缓存</div>
-  <button id="unity-cancel">取消</button>
+  <div class="up-note"><span id="unity-pct">0%</span></div>
 </div>
 <div id="panel">
   <div class="panel-box">
@@ -335,7 +339,7 @@
     </div>
     <div class="panel-row">
       <span class="lb">显示周边建筑</span>
-      <span class="seg"><button data-k="tg-surround" data-v="1">显示</button><button data-k="tg-surround" data-v="0" class="on">关闭</button></span>
+      <span class="seg"><button data-k="tg-surround" data-v="1" class="on">显示</button><button data-k="tg-surround" data-v="0">关闭</button></span>
     </div>
     <div class="panel-row">
       <span class="lb">显示建筑标记</span>
@@ -393,7 +397,7 @@
         <label><input type="checkbox" id="tg-tex" checked> 总平纹理</label>
         <label><input type="checkbox" id="tg-map" checked> 卫星底图</label>
         <div class="tg-group">城市环境</div>
-        <label><input type="checkbox" id="tg-surround"> 周边建筑</label>
+        <label><input type="checkbox" id="tg-surround" checked> 周边建筑</label>
         <label><input type="checkbox" id="tg-road" checked> 路网</label>
         <label><input type="checkbox" id="tg-water" checked> 水系</label>
         <label><input type="checkbox" id="tg-green" checked> 绿地/公园</label>
@@ -6834,11 +6838,12 @@ function unityPose() {
   };
 }
 
-function setUnityProgress(p) {
+function setUnityProgress(p, final) {
   const bar = document.getElementById('unity-bar');
   const pct = document.getElementById('unity-pct');
-  if (bar) bar.style.width = (p * 100).toFixed(0) + '%';
-  if (pct) pct.textContent = (p * 100).toFixed(0) + '%';
+  const v = final ? 1 : Math.min(p, 0.97);   // 加载阶段封顶 97%，真正揭幕时再打满
+  if (bar) bar.style.width = (v * 100).toFixed(0) + '%';
+  if (pct) pct.textContent = (v * 100).toFixed(0) + '%';
 }
 
 function ensureUnity() {
@@ -7046,13 +7051,14 @@ async function enterUnity() {
     refreshUnityOccluders();
     setTimeout(() => {
       if (!UNITY.on) return;
+      setUnityProgress(1, true);
       layer.classList.add('show');
       // 揭幕这一刻再补一次 resize：Unity 的绘制缓冲是按 canvas 的 clientWidth 建的，
       // 万一它初始化时窗口尺寸还没稳定，这一步能保证画布铺满而不是缩在中间
       window.dispatchEvent(new Event('resize'));
       prog.classList.add('fade');
-      setTimeout(() => { prog.classList.remove('show', 'fade'); }, 700);
-    }, 1200);
+      setTimeout(() => { prog.classList.remove('show', 'fade'); }, 900);
+    }, 2500);
     initUnityCameraLimits();
     pushHangzhouOpacity();
     setUnityRenderScale(UNITY_SCALE[QUALITY.value] ?? 1);
@@ -7231,11 +7237,6 @@ if (new URLSearchParams(location.search).has('ucalib')) {
   box.appendChild(tip);
   document.body.appendChild(box);
 }
-
-document.getElementById('unity-cancel')?.addEventListener('click', () => {
-  document.getElementById('unity-progress').classList.remove('show');
-  exitUnity();
-});
 
 function animate() {
   requestAnimationFrame(animate);
