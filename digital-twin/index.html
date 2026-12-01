@@ -2400,6 +2400,8 @@ function setXrayAll(on, opacity) {
   const op = opacity == null ? XRAY_OPACITY : opacity;
   if (on) {
     sendUnity('Main Camera', 'SelectAllBuildings');
+    // 半透明楼体染成科技蓝，和仪表盘配色一致；退出时恢复白色（原纹理色）
+    sendUnity('Main Camera', 'SetBuildingColor', '#6FD3FF');
     sendUnity('Main Camera', 'SetBuildingOpacity', op);
     setOccluderDepth(false);
     // 没有真机在线时，楼里的运动和轨迹靠 2/6 号楼的模拟机器人，透视时自动打开
@@ -2407,6 +2409,7 @@ function setXrayAll(on, opacity) {
     if (!simBox.checked) { simBox.checked = true; simBox.dispatchEvent(new Event('change')); }
     $('bld-opacity').value = Math.round(op * 100);
   } else {
+    sendUnity('Main Camera', 'SetBuildingColor', '#FFFFFF');
     sendUnity('Main Camera', 'ClearBuilding');
     sendUnity('Main Camera', 'SetBuildingOpacity', 0.35);
     setOccluderDepth(true);
