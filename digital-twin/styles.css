@@ -261,18 +261,22 @@
   #fp-robots .fr .sim-tag { font-size: 9px; color: #4dc3ff; border: 1px solid rgba(77,195,255,.5); border-radius: 6px; padding: 0 5px; white-space: nowrap; }
   #fp-robots .empty { font-size: 10px; color: #5b7a95; padding: 4px 6px; }
 
-  /* 透视模式：机器人跟随信息窗（替代头顶聚光灯/楼层标签） */
-  .sim-info { position: fixed; z-index: 45; transform: translate(-50%, -100%); pointer-events: none; min-width: 150px; background: linear-gradient(180deg, rgba(10,26,46,.95), rgba(6,16,30,.95)); border: 1px solid rgba(2,183,255,.45); border-radius: 10px; padding: 8px 10px 7px; margin-top: -11px; box-shadow: 0 4px 18px rgba(0,15,30,.6); }
+  /* 透视模式：机器人跟随信息窗（替代头顶聚光灯/楼层标签）；位置由 JS 候选位布局算出（左上角定位，不再 translate） */
+  .sim-info { position: fixed; z-index: 45; pointer-events: none; min-width: 128px; background: linear-gradient(180deg, rgba(10,26,46,.95), rgba(6,16,30,.95)); border: 1px solid rgba(2,183,255,.45); border-radius: 9px; padding: 6px 9px 5px; box-shadow: 0 4px 18px rgba(0,15,30,.6); transform-origin: center center; transition: transform .12s ease, border-color .12s ease, box-shadow .12s ease; }
   .sim-info::after { content: ''; position: absolute; left: 50%; bottom: -7px; width: 12px; height: 12px; transform: translateX(-50%) rotate(45deg); background: rgba(6,16,30,.95); border-right: 1px solid rgba(2,183,255,.45); border-bottom: 1px solid rgba(2,183,255,.45); }
-  .si-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-  .si-name { color: #fff; font-weight: 700; font-size: 12.5px; white-space: nowrap; }
-  .si-badge { font-size: 10px; padding: 1px 7px; border-radius: 8px; white-space: nowrap; }
+  .sim-info.si-offset::after { display: none; }
+  .sim-info.si-hot { z-index: 46; transform: scale(1.15); border-color: #8fe4ff; box-shadow: 0 0 0 1px rgba(143,228,255,.35), 0 6px 22px rgba(0,15,30,.7); }
+  .si-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .si-name { color: #fff; font-weight: 700; font-size: 11.5px; white-space: nowrap; }
+  .si-badge { font-size: 9px; padding: 1px 6px; border-radius: 8px; white-space: nowrap; }
   .si-badge.run { color: #4dc3ff; background: rgba(77,195,255,.14); border: 1px solid rgba(77,195,255,.4); }
   .si-badge.bad { color: #ff8a6b; background: rgba(255,138,107,.14); border: 1px solid rgba(255,138,107,.4); }
   .si-badge.ok { color: #4cd98a; background: rgba(76,217,138,.14); border: 1px solid rgba(76,217,138,.4); }
   .si-badge.off { color: #9fb2c0; background: rgba(159,178,192,.12); border: 1px solid rgba(159,178,192,.35); }
-  .si-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 5px; }
-  .si-loc { color: #9fc8e4; font-size: 10.5px; white-space: nowrap; }
+  .si-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 4px; }
+  .si-loc { color: #9fc8e4; font-size: 9.5px; white-space: nowrap; }
+  .si-batt { color: #4cd98a; font-size: 9.5px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .info-leaders { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 44; pointer-events: none; }
   .si-batt { color: #4cd98a; font-size: 10.5px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 
   @media (max-height: 800px) {

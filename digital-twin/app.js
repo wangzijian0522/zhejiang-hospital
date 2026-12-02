@@ -676,36 +676,8 @@ const beaconGlowTex = (function () {
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
 })();
-function makeTagSprite(text) {
-  const c = document.createElement('canvas');
-  c.width = 128; c.height = 44;
-  const g = c.getContext('2d');
-  const r = 10;
-  g.beginPath();
-  g.moveTo(r, 1);
-  g.arcTo(127, 1, 127, 43, r);
-  g.arcTo(127, 43, 1, 43, r);
-  g.arcTo(1, 43, 1, 1, r);
-  g.arcTo(1, 1, 127, 1, r);
-  g.closePath();
-  g.fillStyle = 'rgba(10,22,38,0.82)';
-  g.fill();
-  g.strokeStyle = 'rgba(89,200,255,0.85)';
-  g.lineWidth = 2;
-  g.stroke();
-  g.font = 'bold 22px "Microsoft YaHei", sans-serif';
-  g.fillStyle = '#9fe8ff';
-  g.textAlign = 'center';
-  g.textBaseline = 'middle';
-  g.fillText(text, 64, 23);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true, fog: false }));
-  sp.renderOrder = 62;
-  sp.scale.set(3.4, 1.17, 1);
-  return sp;
-}
-function addBeacon(g, floorTag) {
+// 信标只保留光柱 + 光环 + 辉光；楼层文字由跟随信息窗显示，不再挂头顶标签
+function addBeacon(g) {
   const mkMat = (opacity) => new THREE.MeshBasicMaterial({
     color: 0x4dc3ff, transparent: true, opacity, depthTest: false, depthWrite: false,
     side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false,
@@ -727,21 +699,9 @@ function addBeacon(g, floorTag) {
   glow.scale.set(3.6, 3.6, 1);
   glow.renderOrder = 61;
   g.add(glow);
-  const tag = makeTagSprite(floorTag);
-  tag.position.y = 5.6;
-  g.add(tag);
-  const b = { beam, ring, glow, tag, phase: Math.random() * Math.PI * 2 };
+  const b = { beam, ring, glow, phase: Math.random() * Math.PI * 2 };
   BEACONS.push(b);
   return b;
-}
-function setBeaconTag(b, text) {
-  if (!b) return;
-  b.tag.material.map.dispose();
-  const ns = makeTagSprite(text);
-  ns.position.copy(b.tag.position);
-  b.tag.parent.add(ns);
-  b.tag.parent.remove(b.tag);
-  b.tag = ns;
 }
 
 // ---------- 加载过渡 ----------
@@ -1625,7 +1585,7 @@ function createLiveMarker(r) {
   liveMarkers.set(r.robotId, mk);
   if (robotXray.on) applyXrayTo(g); // X 光模式下新建标记也要穿透渲染
   if (mk.placeholder) {
-    const bc = addBeacon(g, '·');
+    const bc = addBeacon(g);
     mk.beacon = bc;
   }
   mk.floor = null;
@@ -1713,11 +1673,7 @@ function refreshLiveMarkers() {
       // bbox 近似映射就是 (x, -y)，转角为 0
       mk.obj.rotation.y = Math.PI / 2 + yaw + fwd;
     }
-    const flNum = floor.floorNumber;
-    if (flNum !== mk.floor) {
-      mk.floor = flNum;
-      setBeaconTag(mk.beacon, flNum != null ? flNum + 'F' : '·');
-    }
+    mk.floor = floor.floorNumber;
     // 只显示「当前透视楼栋」的真机：整栋态全显示，选层后只剩当前层，别栋一律隐藏
     // 总览 X 光模式（建筑透明度 < 80%）下全部真机可见
     mk.obj.visible = (robotXray.on && !focusState.active)
@@ -2014,7 +1970,7 @@ function simSpawn(robots, group, name, bbox, baseY) {
     g.add(ph);
     group.add(g);
     const mk = { obj: g, modelType: def.type, loaded: false, loading: false, placeholder: ph };
-    mk.beacon = addBeacon(g, def.floor + 'F');
+    mk.beacon = addBeacon(g);
     if (robotXray.on) applyXrayTo(g);
     const rover = {
       mk, name: def.name, floor: def.floor, building: name, bbox: bbox.clone(),
@@ -5582,37 +5538,135 @@ function refreshLiveInfoWindow(rec) {
   const batt = robotBattery(r);
   rec.bt.textContent = batt == null ? '电量--' : '电量' + batt + '%';
 }
+// 信息窗防重叠：先把所有锚点投影出来，再按固定顺序给每个窗试候选位（正上带尾巴 → 下/左/右 → 四个斜角 → 外圈），
+// 取第一个不压已放置窗体、不盖住别的锚点、不出屏幕的位置；离开正上位时隐藏尾巴改画引线。
+// 上一帧用过的候选位优先复用，车轻微移动时窗体不会在候选位之间来回跳。
+const INFO_GAP = 12, INFO_PAD = 3, INFO_MARGIN = 6, INFO_HOT_SCALE = 1.15, INFO_HOT_R = 26;
+const infoLeaderSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+infoLeaderSvg.setAttribute('class', 'info-leaders');
+document.body.appendChild(infoLeaderSvg);
+const infoLeaderPool = [];
+let infoPointer = null;
+window.addEventListener('pointermove', (e) => { infoPointer = { x: e.clientX, y: e.clientY }; }, { passive: true });
+function infoCandidates(w, h, gap, up) {
+  return [
+    [-w / 2, -up - h], [ -w / 2, gap ], [gap, -h / 2], [-gap - w, -h / 2],
+    [gap, -h - gap / 2], [-gap - w, -h - gap / 2], [gap, gap / 2], [-gap - w, gap / 2],
+  ];
+}
 function updateRobotInfoWindows() {
-  for (const rec of liveInfoEls.values()) {
-    const g = rec.mk.obj;
-    if (!g.visible) { rec.el.style.display = 'none'; continue; }
-    refreshLiveInfoWindow(rec);
-    _proj.copy(g.position); _proj.y += 2.6;
-    _proj.project(camera);
-    if (_proj.z > 1) { rec.el.style.display = 'none'; continue; }
-    rec.el.style.display = 'block';
-    rec.el.style.left = ((_proj.x * 0.5 + 0.5) * window.innerWidth) + 'px';
-    rec.el.style.top = ((0.5 - _proj.y * 0.5) * window.innerHeight) + 'px';
+  const items = [];
+  for (const [rid, rec] of liveInfoEls) {
+    if (projectInfoAnchor(rec.mk.obj, rec, items)) refreshLiveInfoWindow(rec);
   }
-for (const rec of simInfoEls) {
-    const g = rec.g;
-    if (!g.visible) { rec.el.style.display = 'none'; continue; }
-    _proj.copy(g.position); _proj.y += 2.6;
-    _proj.project(camera);
-    if (_proj.z > 1) { rec.el.style.display = 'none'; continue; }
-    rec.el.style.display = 'block';
-    rec.el.style.left = ((_proj.x * 0.5 + 0.5) * window.innerWidth) + 'px';
-    rec.el.style.top = ((0.5 - _proj.y * 0.5) * window.innerHeight) + 'px';
+  for (const rec of simInfoEls) projectInfoAnchor(rec.g, rec, items);
+  // 悬停高亮：指针落在某台车的锚点附近或它的窗体范围内 → 该窗放大
+  let hot = null, best = Infinity;
+  if (infoPointer) {
+    for (const it of items) {
+      const r = it.rect;
+      const inside = r && infoPointer.x >= r.l && infoPointer.x <= r.r && infoPointer.y >= r.t && infoPointer.y <= r.b;
+      const d = Math.hypot(infoPointer.x - it.ax, infoPointer.y - it.ay);
+      if (inside || d <= INFO_HOT_R) { const score = inside ? 0 : d; if (score < best) { best = score; hot = it; } }
+    }
   }
+  // 先全部显示再量尺寸，避免逐个读写交错强制重排
+  for (const it of items) { it.el.style.display = 'block'; it.el.classList.toggle('si-hot', it === hot); }
+  for (const it of items) { it.w = it.el.offsetWidth || 128; it.h = it.el.offsetHeight || 40; }
+  const vw = window.innerWidth, vh = window.innerHeight;
+  const placed = [];
+  for (const it of items) {
+    const s = it === hot ? INFO_HOT_SCALE : 1;
+    const w = it.w * s, h = it.h * s;
+    const cands = [
+      ...infoCandidates(it.w, it.h, INFO_GAP, 11),
+      ...infoCandidates(it.w, it.h, INFO_GAP * 2.5, 11 + INFO_GAP * 1.5),
+      ...infoCandidates(it.w, it.h, INFO_GAP * 4.5, 11 + INFO_GAP * 3),
+      ...infoCandidates(it.w, it.h, INFO_GAP * 6.5, 11 + INFO_GAP * 5),
+      ...infoCandidates(it.w, it.h, INFO_GAP * 9, 11 + INFO_GAP * 7),
+    ];
+    // 代价：压到已放置窗体的面积 ×10 + 盖住别的锚点 3000 + 被屏幕边缘推移 40 + 外圈距离（40 起每圈翻倍）；取最小者，0 即无冲突
+    const cost = (rect, idx, clamped) => {
+      let c = (idx >= 8 ? 40 * (1 << (Math.floor(idx / 8) - 1)) : 0) + (clamped ? 40 : 0);
+      for (const p of placed) {
+        const ox = Math.min(rect.r, p.r) - Math.max(rect.l, p.l), oy = Math.min(rect.b, p.b) - Math.max(rect.t, p.t);
+        if (ox > INFO_PAD && oy > INFO_PAD) c += (ox - INFO_PAD) * (oy - INFO_PAD) * 10;
+      }
+      for (const o of items) {
+        if (o !== it && o.ax > rect.l - 8 && o.ax < rect.r + 8 && o.ay > rect.t - 8 && o.ay < rect.b + 8) c += 3000;
+      }
+      return c;
+    };
+    const tryCand = (idx) => {
+      const [dx, dy] = cands[idx];
+      const raw = it.ax + dx, rawY = it.ay + dy;
+      const left = Math.min(Math.max(raw, INFO_MARGIN), Math.max(INFO_MARGIN, vw - it.w - INFO_MARGIN));
+      const top = Math.min(Math.max(rawY, INFO_MARGIN), Math.max(INFO_MARGIN, vh - it.h - INFO_MARGIN));
+      const rect = { l: left - (w - it.w) / 2, t: top - (h - it.h) / 2, r: 0, b: 0 };
+      rect.r = rect.l + w; rect.b = rect.t + h;
+      return { rect, left, top, cost: cost(rect, idx, raw !== left || rawY !== top) };
+    };
+    let pick = null, pickIdx = -1;
+    const prev = it.cand ?? -1;
+    if (prev >= 0 && prev < cands.length) { const c = tryCand(prev); if (c.cost === 0) { pick = c; pickIdx = prev; } }
+    if (!pick) {
+      for (let i = 0; i < cands.length; i++) {
+        const c = tryCand(i);
+        if (!pick || c.cost < pick.cost) { pick = c; pickIdx = i; }
+        if (pick.cost === 0) break;
+      }
+    }
+    it.cand = pickIdx;
+    it.rec.cand = pickIdx;
+    it.rect = it.rec.rect = pick.rect;
+    it.el.style.left = pick.left + 'px';
+    it.el.style.top = pick.top + 'px';
+    // 只有未被屏幕边缘推过的「正上位」才保留尾巴，其余画引线
+    const tail = pickIdx === 0 && pick.left === it.ax - it.w / 2 && pick.top === it.ay - 11 - it.h;
+    it.el.classList.toggle('si-offset', !tail);
+    placed.push(pick.rect);
+    it.leader = tail ? null : { x1: it.ax, y1: it.ay, x2: Math.min(Math.max(it.ax, pick.rect.l), pick.rect.r), y2: Math.min(Math.max(it.ay, pick.rect.t), pick.rect.b) };
+  }
+  // 引线：从锚点连到窗体最近边
+  let used = 0;
+  for (const it of items) {
+    if (!it.leader) continue;
+    let ln = infoLeaderPool[used], dot = infoLeaderPool[used + 1];
+    if (!ln) {
+      ln = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+      ln.setAttribute('stroke', 'rgba(143,228,255,.55)'); ln.setAttribute('stroke-width', '1');
+      dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      dot.setAttribute('r', '2.2'); dot.setAttribute('fill', '#8fe4ff');
+      infoLeaderPool[used] = ln; infoLeaderPool[used + 1] = dot;
+      infoLeaderSvg.append(ln, dot);
+    }
+    ln.setAttribute('x1', it.leader.x1); ln.setAttribute('y1', it.leader.y1);
+    ln.setAttribute('x2', it.leader.x2); ln.setAttribute('y2', it.leader.y2);
+    dot.setAttribute('cx', it.leader.x1); dot.setAttribute('cy', it.leader.y1);
+    used += 2;
+  }
+  for (let i = 0; i < infoLeaderPool.length; i++) {
+    if (i < used) infoLeaderPool[i].removeAttribute('display');
+    else infoLeaderPool[i].setAttribute('display', 'none');
+  }
+}
+function projectInfoAnchor(g, rec, items) {
+  if (!g.visible) { rec.el.style.display = 'none'; return false; }
+  _proj.copy(g.position); _proj.y += 2.6;
+  _proj.project(camera);
+  if (_proj.z > 1) { rec.el.style.display = 'none'; return false; }
+  items.push({ el: rec.el, rec, ax: (_proj.x * 0.5 + 0.5) * window.innerWidth, ay: (0.5 - _proj.y * 0.5) * window.innerHeight, cand: rec.cand, rect: rec.rect });
+  return true;
 }
 
 // ---------- 3D 拾取：点 2/6 号楼直接进入透视/分层 ----------
 // 只对可见精模做射线检测：透视进行中、精模开关关闭、或模型未就绪时一律不响应，
 // 避免命中已被隐藏的节点（隐藏对象仍在场景里，必须显式排除）。
+// Unity 全楼透视（xrayAll）下也允许点楼进单楼透视：进楼后 Unity 层整个隐藏，退出时恢复。
 const pickRay = new THREE.Raycaster();
 const pickNdc = new THREE.Vector2();
 function pickBuildingAt(clientX, clientY) {
-  if (!realLoaded || focusState.active || xrayAll) return null;
+  if (!realLoaded || focusState.active) return null;
   const targets = ['2号楼', '6号楼'].map((n) => realBuildings.get(n)).filter((g) => g && g.visible);
   if (!targets.length) return null;
   pickNdc.set((clientX / window.innerWidth) * 2 - 1, -(clientY / window.innerHeight) * 2 + 1);
@@ -5695,7 +5749,7 @@ pickCanvas.addEventListener('pointermove', (e) => {
   }
 });
 // 指针移到面板/图表等覆盖层上时 canvas 收不到 pointermove，必须在这里清掉手型光标
-pickCanvas.addEventListener('pointerleave', () => { pickCanvas.style.cursor = ''; unityHover(null); });
+pickCanvas.addEventListener('pointerleave', () => { pickCanvas.style.cursor = ''; unityHover(null); infoPointer = null; });
 
 // ---------- 楼层平面图侧栏（2D 平面 + 机器人点位，点击定位到 3D） ----------
 const fpState = {
@@ -6014,6 +6068,7 @@ window.__dt = {
     if (lampMat) lampMat.emissiveIntensity = 0.06 + night * 3.2;
     if (lampGlowMat) lampGlowMat.opacity = night * 0.78;
   },
+  updateRobotInfoWindows,
 };
 // 平面图交互：滚轮缩放（围绕中心）、拖动平移、点击定位机器人
 let fpDrag = null, fpDragMoved = false;
