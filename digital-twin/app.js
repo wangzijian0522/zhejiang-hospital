@@ -1531,13 +1531,8 @@ function readyPose(r) {
     }
     return null;
   }
-  if (poseOutsideBuilding(loc)) {
-    if (!r.__outsideLogged) {
-      r.__outsideLogged = true;
-      console.warn('[定位] 超出楼体截面，已忽略该坐标', r.name || r.robotId, loc.cadPose);
-    }
-    return null;
-  }
+  // 楼外坐标也照常落位（中控配准偶有偏移，隐藏会让真实车辆"凭空消失"）：
+  // 总览 100% 时真机本就隐藏，只有透视（透明度 ≤80%）/楼栋透视才显示，届时一并显示
   return loc;
 }
 // 中控 buildingName → 场景坐标映射配置（依据 CAD bounds 与 GLB 楼栋 bbox 标定）
