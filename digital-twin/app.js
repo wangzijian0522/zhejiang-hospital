@@ -1701,9 +1701,8 @@ function refreshLiveMarkers() {
       const [wx, wz] = fr.toWorld(p.x, p.y);
       mk.obj.position.set(wx, fr.y + 0.8, wz);
       // 中控 yawRad 与场景轴同向（0 → 场景 +X 一侧），基准是 π/2 + yaw；
-      // 再补上本栋楼的转角（6 号楼 −4.5°、2 号楼≈0），这才是原先偏几度的来源。
-      const fa = floorInfoFor(floor.buildingName)?.frameAngle || 0;
-      mk.obj.rotation.y = Math.PI / 2 + yaw + fa + fwd;
+      // 楼栋转角（6 号楼 −4.5°、2 号楼≈0）与图纸翻转都由楼层帧统一处理
+      mk.obj.rotation.y = fr.headingRot(yaw) + fwd;
     } else {
       // 其它楼栋（没有 CAD 平面）沿用 bbox 近似；2/6 号楼只有在确认这层没平面时才走到这里
       mk.obj.position.set(
@@ -1913,9 +1912,14 @@ function syncRobotXray() {
 // ---------- 模拟机器人（工作台设置「显示模拟机器人」，默认关闭） ----------
 // 2/6 号楼各 2 台（送药 3F + 送餐 4F）：透视模式和总览 X 光（建筑透明度 ≤ 80%）共用同一套生成，
 // 在楼体包围盒内随机游走；沿用了中控真机的发光占位 + detail 车模 + 楼层信标的观感。
+// 带 building + cad 的是按中控校对图给的 CAD 坐标定点放置的室外车，不游走，与真机走同一套楼层帧换算。
 const simDefs = [
   { type: 'medicine', floor: 3, color: 0x4dc3ff, name: '送药机器人M-01' },
   { type: 'meal', floor: 4, color: 0xffb35c, name: '送餐机器人C-01' },
+  { type: 'medicine', floor: 1, color: 0x4dc3ff, name: '送药车05·模拟', building: '6号楼',
+    cad: { x: -30.42843, y: -71.451373, yaw: 3.129291 } },
+  { type: 'medicine', floor: 1, color: 0x4dc3ff, name: '送药车-07·模拟', building: '6号楼',
+    cad: { x: -20.721397, y: -43.041796, yaw: -Math.PI / 2 } },
 ];
 const simState = { on: false, xray: { active: false, group: null, robots: [] } };
 const simInfoEls = new Set();
@@ -1929,7 +1933,7 @@ function makeSimInfoWindow(def, g, buildingName) {
   bd.textContent = def.type === 'medicine' ? '在线·运行中' : '在线·空闲';
   head.append(nm, bd);
   const row = document.createElement('div'); row.className = 'si-row';
-  const loc = document.createElement('span'); loc.className = 'si-loc'; loc.textContent = buildingName + '·' + def.floor + 'F';
+  const loc = document.createElement('span'); loc.className = 'si-loc'; loc.textContent = buildingName + '·' + def.floor + 'F' + (def.cad ? '·室外' : '');
   const bt = document.createElement('span'); bt.className = 'si-batt'; bt.textContent = '电量' + batt + '%';
   row.append(loc, bt);
   el.append(head, row);
@@ -1970,13 +1974,38 @@ function simSpawn(robots, group, name, bbox, baseY) {
   const h = floorInfoFor(name)?.h || 3.8;
   const w = bbox.max.x - bbox.min.x, d = bbox.max.z - bbox.min.z;
   simDefs.forEach((def, i) => {
+    if (def.building && def.building !== name) return;
     const g = new THREE.Group();
-    const y = baseY + (def.floor - 1) * h + 0.8;
-    g.position.set(
-      bbox.min.x + w * (0.42 + 0.08 * i),
-      y,
-      bbox.min.z + d * (0.4 + 0.08 * i)
-    );
+    const placeAtCad = () => {
+      const fr = liveFloorFrame(name, def.floor);
+      if (!fr) return false;
+      const [wx, wz] = fr.toWorld(def.cad.x, def.cad.y);
+      g.position.set(wx, fr.y + 0.8, wz);
+      g.rotation.y = fr.headingRot(def.cad.yaw) + (LIVE_MODEL_FWD[def.type] || 0);
+      return true;
+    };
+    if (def.cad) {
+      if (!placeAtCad()) {
+        // 平面还没拉下来：先藏起来，取到再落位
+        g.visible = false;
+        g.userData.pending = true;
+        const st = group === demo2State.group ? demo2State : group === demo6State.group ? demo6State : null;
+        cadPlanFor(name, def.floor)
+          .then((plan) => {
+            if (!plan || !g.parent) return;
+            placeAtCad();
+            g.userData.pending = false;
+            if (st) applySimFloorFilter(st); else g.visible = true;
+          })
+          .catch(() => {});
+      }
+    } else {
+      g.position.set(
+        bbox.min.x + w * (0.42 + 0.08 * i),
+        baseY + (def.floor - 1) * h + 0.8,
+        bbox.min.z + d * (0.4 + 0.08 * i)
+      );
+    }
     const ph = new THREE.Mesh(
       new THREE.BoxGeometry(0.62, 1.05, 0.62),
       new THREE.MeshLambertMaterial({ color: def.color, transparent: true, opacity: 0.8, depthWrite: false, depthTest: false })
@@ -1989,7 +2018,7 @@ function simSpawn(robots, group, name, bbox, baseY) {
     if (robotXray.on) applyXrayTo(g);
     const rover = {
       mk, name: def.name, floor: def.floor, building: name, bbox: bbox.clone(),
-      wander: { tx: g.position.x, tz: g.position.z, timer: 4 },
+      wander: def.cad ? null : { tx: g.position.x, tz: g.position.z, timer: 4 },
     };
     rover.win = makeSimInfoWindow(def, g, name);
     robots.push(rover);
@@ -2032,6 +2061,7 @@ function stepSimRobots(dt) {
     if (!robots || !robots.length) continue;
     for (const r of robots) {
       const w = r.wander;
+      if (!w) continue; // 定点放置的室外车不游走
       w.timer -= dt;
       const dx = w.tx - r.mk.obj.position.x, dz = w.tz - r.mk.obj.position.z;
       const dist = Math.hypot(dx, dz);
@@ -2052,7 +2082,7 @@ function stepSimRobots(dt) {
 function applySimFloorFilter(state) {
   // 透视模式选中某层后，模拟机器人只显示该层（与真机过滤口径一致）
   for (const r of state.sims || []) {
-    r.mk.obj.visible = state.selectedFloor == null || state.selectedFloor === r.floor;
+    r.mk.obj.visible = !r.mk.obj.userData.pending && (state.selectedFloor == null || state.selectedFloor === r.floor);
   }
 }
 function syncSimLegend() {
@@ -4388,10 +4418,11 @@ function fitFocusDistance(box, camera, cameraPosFor, target, margin = 1.08) {
 //  - 2号楼：x 向 1.06、进深 1.20（模型比图纸多出北侧外廊），CAD 轴即场景轴
 //  - 6号楼：图纸与模型差 90°（CAD x ↔ 场景 z），约 1.09 等比
 // flipU/flipV 决定 CAD 坐标轴正方向，墙体接入后再按现场目视校正。
+// 6 号楼 flipV=+1 按现场校对：1F 出口在西北角朝 8 号楼、室外走廊由此向西；flipV=-1 会把出口镜像到西侧朝 5 号楼。
 // 尺度固定 1（CAD 单位即米），只标轴向与翻转；进入透视时 calibrateBuilding 会复核 swap
 const FLOOR_FIT = {
   '2号楼': { swap: false, sx: 1, sz: 1, flipU: 1, flipV: -1 },
-  '6号楼': { swap: true, sx: 1, sz: 1, flipU: 1, flipV: -1 },
+  '6号楼': { swap: true, sx: 1, sz: 1, flipU: 1, flipV: 1 },
 };
 const floorInfoCache = new Map();
 const buildingVertexCache = new Map();
@@ -4711,7 +4742,13 @@ function floorFrame(name, n, plan) {
     const [bx, bz] = toBack(x, cadY);
     return [c * bx + s * bz, -s * bx + c * bz];
   };
-  return { y, band, toBack, toWorld, c, s };
+  // 真机朝向（实测口径）：CAD 朝向 (cos yaw, sin yaw) 只过翻转、不过 swap，
+  // 否则位置镜像了朝向不镜像，车会朝着反方向
+  const headingRot = (yaw) => {
+    const ux = fit.flipU * fit.sx * Math.cos(yaw), vz = fit.flipV * fit.sz * Math.sin(yaw);
+    return Math.atan2(c * ux + s * vz, -s * ux + c * vz);
+  };
+  return { y, band, toBack, toWorld, headingRot, c, s };
 }
 
 // 建整栋楼板：先按模型截面立刻出板，再按 CAD 闭环逐层精修
