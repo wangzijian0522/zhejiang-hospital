@@ -95,14 +95,15 @@ curl -o /dev/null -w '%{http_code}' http://121.41.198.247:8080/digital-twin/twin
 
 ### 4.6 Unity 高保真包（webgl/，不在仓库里）
 
-`digital-twin/webgl/` 约 334MB，被 `.gitignore` 排除，**不会随 git 走**，必须单独同步：
+`digital-twin/webgl/` 约 350MB，被 `.gitignore` 排除，**不会随 git 走**，必须单独同步。
+当前线上包：`build.json version=efdfb03155`（2026-12-02 杭州与楼栋透明度版，data 128.2MB / wasm 16.8MB）。
 
 ```bash
 # 1) 传包（排除本地预压缩产物，到服务器再压）
 tar cf - -C digital-twin --exclude '*.br' webgl \
   | ssh root@121.41.198.247 'tar xf - -C /opt/zhejiang-hospital/digital-twin'
 
-# 2) 在服务器生成 .br（.data 123MB→87MB、.wasm 16.8MB→4.2MB）
+# 2) 在服务器生成 .br 并刷新 build.json（.data 128.2MB→90.3MB、.wasm 16.8MB→4.2MB）
 ssh root@121.41.198.247 'cd /opt/zhejiang-hospital && node digital-twin/scripts/precompress.js'
 
 # 3) 检查是否带压缩返回
