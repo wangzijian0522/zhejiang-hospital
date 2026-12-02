@@ -1987,7 +1987,7 @@ function simSpawn(robots, group, name, bbox, baseY) {
     mk.beacon = addBeacon(g, def.floor + 'F');
     if (robotXray.on) applyXrayTo(g);
     const rover = {
-      mk, name: def.name, floor: def.floor, bbox: bbox.clone(),
+      mk, name: def.name, floor: def.floor, building: name, bbox: bbox.clone(),
       wander: { tx: g.position.x, tz: g.position.z, timer: 4 },
     };
     rover.win = makeSimInfoWindow(def, g, name);
@@ -2054,8 +2054,13 @@ function applySimFloorFilter(state) {
     r.mk.obj.visible = state.selectedFloor == null || state.selectedFloor === r.floor;
   }
 }
+function syncSimLegend() {
+  const el = $('fp-legend-sim');
+  if (el) el.style.display = simState.on ? '' : 'none';
+}
 $('tg-sim').addEventListener('change', () => {
   simState.on = $('tg-sim').checked;
+  syncSimLegend();
   for (const [st, name] of [[demo2State, '2号楼'], [demo6State, '6号楼']]) {
     if (!st.active) continue;
     if (simState.on) {
@@ -5797,6 +5802,15 @@ function fpCollectRobots() {
       label: ((r.name || r.robotId || rid) + '').slice(0, 12),
       kind: 'live',
     });
+  }
+  // 模拟机器人（设置里打开才存在）：和真机同口径，按楼栋 + 当前可见性进清单
+  const simSets = [simState.xray.robots, demo2State.sims, demo6State.sims];
+  for (const set of simSets) {
+    for (const r of set || []) {
+      const o = r.mk && r.mk.obj;
+      if (!o || !o.visible || r.building !== bname) continue;
+      out.push({ x: o.position.x, z: o.position.z, y: o.position.y, floor: r.floor || 0, label: (r.name || '模拟机器人').slice(0, 12), kind: 'sim' });
+    }
   }
   return out;
 }
