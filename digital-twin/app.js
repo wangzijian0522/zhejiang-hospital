@@ -1316,12 +1316,17 @@ function startCruise(automatic = false) {
   const bounds = new THREE.Box3();
   realBuildings.forEach(g => bounds.expandByObject(g));
   const sphere = bounds.getBoundingSphere(new THREE.Sphere());
-  // 医院居中：x/z 用院区按占地加权中心（与初始总览同一基准）。
-  // 注视高度取 38m：楼群主体（0~60m）的视觉中心，包围球中心 57.8m 被 115m 的 1 号楼拉高，
-  // 照它看医院会整体落在画面下半部；38m 时楼群居中、主塔顶仍完整入画。
+  // 巡航中心：2号楼正中间（用户指定），注视高度 38m（楼群视觉中心，主塔顶仍完整入画）
   const c = cruiseState.center;
-  const cf = computeCampusFocus();
-  c.set(cf ? cf.x : sphere.center.x, 38, cf ? cf.z : sphere.center.z);
+  const n2 = realBuildings.get('2号楼');
+  if (n2) {
+    const b2 = new THREE.Box3().setFromObject(n2);
+    const c2 = b2.getCenter(new THREE.Vector3());
+    c.set(c2.x, 38, c2.z);
+  } else {
+    const cf = computeCampusFocus();
+    c.set(cf ? cf.x : sphere.center.x, 38, cf ? cf.z : sphere.center.z);
+  }
   const halfFov = Math.min(camera.fov * Math.PI / 360, Math.atan(Math.tan(camera.fov * Math.PI / 360) * camera.aspect));
   const distance = Math.min(controls.maxDistance, Math.max(100, sphere.radius / Math.sin(halfFov) * 1.15));
   // 巡视轨道再收紧一档：近景贴院区飞，医院占画面主体，且中心固定在医院
