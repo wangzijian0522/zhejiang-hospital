@@ -1273,6 +1273,9 @@ function startCruise(automatic = false) {
   document.body.classList.remove('panel-open');
   $('settings-btn').classList.remove('on');
   flyTarget = null;
+  // 巡航看整体，自动退出全局透视：Unity 走 setXrayAll（它会把滑杆归 100），自有渲染直接归 100
+  if (xrayAll) setXrayAll(false);
+  else if (+$('bld-opacity').value < 100) { $('bld-opacity').value = 100; syncOpacity(); }
   const bounds = new THREE.Box3();
   realBuildings.forEach(g => bounds.expandByObject(g));
   const sphere = bounds.getBoundingSphere(new THREE.Sphere());
