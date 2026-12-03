@@ -278,6 +278,12 @@
   .si-batt { color: #4cd98a; font-size: 9.5px; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .info-leaders { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 44; pointer-events: none; }
   .si-batt { color: #4cd98a; font-size: 10.5px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .sim-info.si-cruise { min-width: 0; padding: 3px 7px 2px; border-radius: 7px; }
+  .sim-info.si-cruise .si-name { font-size: 10px; }
+  .sim-info.si-cruise .si-badge { font-size: 8px; padding: 0 5px; }
+  .sim-info.si-cruise .si-row { margin-top: 2px; gap: 6px; }
+  .sim-info.si-cruise .si-loc, .sim-info.si-cruise .si-batt { font-size: 8.5px; }
+  .sim-info.si-cruise::after { width: 8px; height: 8px; bottom: -5px; }
 
   @media (max-height: 800px) {
     .devboard { max-height: 180px; }
