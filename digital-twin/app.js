@@ -4656,12 +4656,6 @@ const CAD_PLAN_6F1 = [
   [7.05,7.86,7.55,7.86], [7.55,7.86,7.55,9.40], [7.55,9.40,7.05,9.40], [7.05,9.40,7.05,7.86],
 ];
 
-// 6号楼 1F 文字标注：位置取照片里文字所在处（CAD 坐标，米）
-const CAD_LABELS_6F1 = [
-  { x: 3.5, y: 10.6, t: '服务台' },
-  { x: 6.6, y: 4.7, t: '体检中心' },
-];
-
 // 读取并缓存某层 CAD 平面（墙线 + 闭环）
 function cadPlanFor(name, n) {
   const key = `${name}/${n}`;
@@ -4699,7 +4693,7 @@ function cadPlanFor(name, n) {
     }
     // 6号楼 1F 后台 CAD 与照片不符：基准框/中心仍按后台线算（机器人坐标映射不变），只换显示用的线
     let labels = [];
-    if (key === '6号楼/1') segs.length = 0, segs.push(...CAD_PLAN_6F1), labels = CAD_LABELS_6F1;
+    if (key === '6号楼/1') segs.length = 0, segs.push(...CAD_PLAN_6F1);
     const result = { bounds, segs, center, labels, __bounds: geo.bounds || floor.bounds };
     cadPlanSync.set(key, result);
     return result;
