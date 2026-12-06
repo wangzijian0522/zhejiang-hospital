@@ -1252,7 +1252,18 @@ const cruiseState = { on: false, automatic: false, angle: 0, r: 215, h: 120, cen
 const cruiseTV = new THREE.Vector3();
 const cruiseButtons = [$('cruise-top-btn')];
 const CRUISE_SPEED = 0.12; // 弧度/秒，约 52 秒一圈
-const CRUISE_IDLE_MS = 60_000;
+// 无操作自动巡航等待时长：分钟，1~60 整数，默认 1；设置面板可改，存 localStorage
+let cruiseIdleMin = (() => { try { const v = Math.round(+localStorage.getItem('dt.cruise.idleMin')); return v >= 1 && v <= 60 ? v : 1; } catch { return 1; } })();
+let cruiseIdleMs = cruiseIdleMin * 60_000;
+function setCruiseIdleMin(v) {
+  v = Math.min(60, Math.max(1, Math.round(+v || 1)));
+  cruiseIdleMin = v;
+  cruiseIdleMs = v * 60_000;
+  $('cruise-idle-min').value = v;
+  try { localStorage.setItem('dt.cruise.idleMin', String(v)); } catch { /* 隐私模式忽略 */ }
+}
+$('cruise-idle-min').addEventListener('change', () => setCruiseIdleMin($('cruise-idle-min').value));
+setCruiseIdleMin(cruiseIdleMin);
 let lastActivityAt = performance.now();
 let pendingDemoLoads = 0;
 const activePointers = new Set();
@@ -1354,7 +1365,7 @@ function checkCruiseIdle() {
   if (focusState.active) return;
   if (CALIB_MODE) return;
   if (UNITY_LOADING) return;   // 高保真正在加载：别让空闲巡航把机位转走
-  if (!document.hidden && !cruiseState.on && !flyTarget && !activePointers.size && performance.now() - lastActivityAt >= CRUISE_IDLE_MS) {
+  if (!document.hidden && !cruiseState.on && !flyTarget && !activePointers.size && performance.now() - lastActivityAt >= cruiseIdleMs) {
     startCruise(true);
   }
 }

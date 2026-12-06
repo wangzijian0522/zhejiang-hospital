@@ -66,18 +66,20 @@
   .timebox input[type=range] { width: 100%; accent-color: var(--ac2); }
   #time-val { font-weight: bold; min-width: 38px; color: #fff; }
   .timebox button, .weatherbox button { font-size: 12px; border: 1px solid rgba(127,212,255,.35); background: rgba(127,212,255,.08); color: #a9c8e0; border-radius: 10px; padding: 2px 9px; cursor: pointer; }
+  .panel-row input[type=number] { background: #06293f; color: #cfe0f2; border: 1px solid rgba(2,183,255,.35); border-radius: 6px; padding: 3px 6px; font-size: 12px; width: 52px; }
   .weatherbox { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
   .weatherbox button.on { background: #02b7ff; color: #04202f; border-color: #02b7ff; font-weight: 600; }
 
-  /* ---------- 顶部标题栏（设计切图「标题+Logo.png」整幅作背景，自带 logo，栏本身透明） ---------- */
+  /* ---------- 顶部标题栏（切图「标题无Logo.png」整幅作背景，logo 独立成图叠加在左侧） ---------- */
   /* 横幅按 1920px 设计稿绘制：小屏按视口等比例整体缩小（tb-inner），logo 与三按钮永不裁切 */
   #topbar { position: fixed; top: 0; left: 0; right: 0; height: min(76px, calc(100vw * 76 / 1920)); z-index: 50; display: flex; align-items: center; padding: 0 24px; }
-  .tb-inner { position: absolute; top: 0; left: 50%; width: 1920px; height: 76px; transform: translateX(-50%); transform-origin: top center; background: url('/digital-twin/assets/ui/标题+Logo.png?v=31e7f866') center / 100% 100% no-repeat; }
+  .tb-inner { position: absolute; top: 0; left: 50%; width: 1920px; height: 76px; transform: translateX(-50%); transform-origin: top center; background: url('/digital-twin/assets/ui/标题无Logo.png?v=48380d95') center / 100% 100% no-repeat; }
   /* 天气锚定横幅：跟在放大后的元杰 logo 右侧（横幅左缘 + 405px），小屏隐藏前不与 logo/按钮重叠 */
   .tb-weather { position: absolute; left: calc(max(0px, (100% - 1920px) / 2) + 405px); top: 50%; transform: translateY(-50%); display: flex; align-items: center; gap: 6px; font-size: 14px; color: #fff; white-space: nowrap; text-shadow: 0 1px 4px rgba(0,20,50,.8); z-index: 1; }
   .tb-weather::before { content: '☀'; font-size: 16px; color: #ffd35c; text-shadow: 0 0 8px rgba(255,211,92,.85); }
-  /* 点击元杰 logo 返回总览（新横幅自带 logo，占 24–287px） */
-  #logo-home-btn { position: absolute; left: 0; top: 0; width: 300px; height: 76px; border: none; background: none; cursor: pointer; z-index: 1; }
+  /* 点击元杰 logo 返回总览：logo 独立成图（219×66 缩小 20% → 175×53），上下居中于 76px 横幅 */
+  #logo-home-btn { position: absolute; left: 24px; top: 50%; width: 175px; height: 53px; transform: translateY(-50%); border: none; background: none; cursor: pointer; z-index: 1; }
+  #logo-home-btn img { display: block; width: 100%; height: 100%; }
   /* 三个头部按钮：统一「图标图片 + 渐变短文字」结构，底座用各自切图的下半波浪线 */
   .tb-img-btn { position: absolute; border: none; background: none; padding: 0; cursor: pointer; z-index: 1; background-repeat: no-repeat; background-size: 100% 100%; transform: scale(.88); transform-origin: 50% 50%; filter: brightness(1.32) drop-shadow(0 0 7px rgba(0,200,255,.75)); }
   #xray-top-btn, #cruise-top-btn, #settings-btn { display: flex; justify-content: center; align-items: flex-start; gap: 14px; color: #36d9ff; font-family: inherit; font-size: 18px; font-weight: 700; line-height: 22px; }

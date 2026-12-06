@@ -64,6 +64,10 @@
       <span class="seg"><button data-k="tg-sim" data-v="1">显示</button><button data-k="tg-sim" data-v="0" class="on">关闭</button></span>
       <input type="checkbox" id="tg-sim" style="display:none">
     </div>
+    <div class="panel-row">
+      <span class="lb">无操作自动巡航</span>
+      <span class="panel-slider"><input type="number" id="cruise-idle-min" min="1" max="60" step="1" value="1" autocomplete="off"><span class="pv">分钟</span></span>
+    </div>
     <details class="panel-more" id="tune-more">
       <summary>外立面调光（曝光 / 阳光 / 托底 / 锐度）</summary>
       <div class="panel-hint" id="tune-hint" style="display:none">高保真模式下画面由 Unity 渲染，这组参数只作用于精模；请用上面的「高保真曝光」调亮度</div>
@@ -116,12 +120,12 @@
 <button id="demo-back" style="display:none; position:fixed; top:70px; left:50%; transform:translateX(-50%); z-index:56; background:rgba(20,30,40,.85); color:#cfe0f2; border:1px solid rgba(0,229,255,.4); border-radius:18px; padding:7px 24px; font-size:13px; letter-spacing:2px; cursor:pointer;">← 返回总览</button>
 <div id="topbar">
   <div class="tb-inner">
-    <button id="logo-home-btn" title="返回总览" aria-label="返回总览"></button>
+    <button id="logo-home-btn" title="返回总览" aria-label="返回总览"><img src="/digital-twin/assets/ui/Logo.png?v=595cb9a2" alt="元杰瑞智"></button>
     <button id="xray-top-btn" class="tb-img-btn" title="全楼透视（10 栋同时半透明，可见楼内机器人与轨迹）" aria-label="全楼透视" aria-pressed="false">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12c2-4.7 5.3-7 10-7s8 2.3 10 7c-2 4.7-5.3 7-10 7S4 16.7 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
       <span>透视</span>
     </button>
-    <button id="cruise-top-btn" class="tb-img-btn" aria-pressed="false" title="围绕医院巡航；空闲 1 分钟自动开始，移动鼠标返回总览" disabled>
+    <button id="cruise-top-btn" class="tb-img-btn" aria-pressed="false" title="围绕医院巡航；无操作自动开始（时长可在设置中调整），移动鼠标返回总览" disabled>
       <i class="tb-ico ico-cruise" aria-hidden="true"></i><span>巡航</span>
     </button>
     <button id="settings-btn" class="tb-img-btn" title="工作台设置">
