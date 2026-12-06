@@ -32,6 +32,29 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
 renderer.setSize(window.innerWidth, window.innerHeight);
 app.appendChild(renderer.domElement);
 
+// 浏览器缩放到很小时 CSS 视口会变得极大（如 12000×5000），按 1:1 建绘制缓冲会撑爆显存/
+// 超过 GPU 上限，导致 WebGL 上下文丢失、模型消失（canvas 透明只剩 UI）。
+// 缓冲像素量超预算时按比例缩小绘制缓冲，CSS 尺寸仍铺满窗口（画面放大变糊，但模型不丢）。
+const MAX_BUF_PIXELS = 3840 * 2160 * 2;
+function applyRendererSize() {
+  const w = window.innerWidth, h = window.innerHeight;
+  if (!isFinite(w) || !isFinite(h) || w <= 0 || h <= 0) return;
+  const pr = renderer.getPixelRatio();
+  const buf = w * pr * (h * pr);
+  let k = 1;
+  if (buf > MAX_BUF_PIXELS) k = Math.sqrt(MAX_BUF_PIXELS / buf);
+  const bw = Math.max(2, Math.round(w * k)), bh = Math.max(2, Math.round(h * k));
+  renderer.setSize(bw, bh, false);
+  const cv = renderer.domElement;
+  cv.style.width = '100%';
+  cv.style.height = '100%';
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+// 上下文丢失的兜底：允许浏览器恢复上下文，恢复后整页重载自愈（否则画面永远空白）
+renderer.domElement.addEventListener('webglcontextlost', (e) => e.preventDefault());
+renderer.domElement.addEventListener('webglcontextrestored', () => location.reload());
+
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xcfe2f2);
 scene.fog = new THREE.Fog(0xcfe2f2, 900, 2200);
@@ -3636,7 +3659,7 @@ function applyQuality(q) {
   const px = q === 'high' ? 1.25 : 1;
   // Unity 模式下叠加层只剩机器人/标签，保持 1x
   renderer.setPixelRatio(UNITY_ACTIVE ? 1 : Math.min(window.devicePixelRatio || 1, px));
-  renderer.setSize(window.innerWidth, window.innerHeight);
+  applyRendererSize();
   if (UNITY_ACTIVE) setUnityRenderScale(UNITY_SCALE[q] ?? 1);
   renderer.shadowMap.enabled = q !== 'low';
   renderer.shadowMap.needsUpdate = true;
@@ -5466,7 +5489,7 @@ function enterDemo2Focus(bbox, state = demo2State) {
   scene.fog.color.set(0x050b14);
   renderer.toneMappingExposure = 0.95;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-  renderer.setSize(window.innerWidth, window.innerHeight);
+  applyRendererSize();
   renderer.shadowMap.enabled = false;
   sunLight.castShadow = false;
   camera.fov = 38;
@@ -5498,7 +5521,7 @@ function exitDemo2Focus() {
   }
   renderer.toneMappingExposure = s.exposure;
   renderer.setPixelRatio(s.dpr);
-  renderer.setSize(window.innerWidth, window.innerHeight);
+  applyRendererSize();
   camera.fov = s.fov;
   camera.updateProjectionMatrix();
   renderer.shadowMap.enabled = s.shadow;
@@ -6968,7 +6991,5 @@ function syncTopbarScale() {
 syncTopbarScale();
 window.addEventListener('resize', () => {
   syncTopbarScale();
-  camera.aspect = window.innerWidth / window.innerHeight;
-  camera.updateProjectionMatrix();
-  renderer.setSize(window.innerWidth, window.innerHeight);
+  applyRendererSize();
 });
