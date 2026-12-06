@@ -117,10 +117,11 @@
 </div>
 <div id="fps-chip" title="当前渲染帧率（浏览器实测）">-- fps</div>
 <div id="hint">拖拽平移 · 滚轮缩放 · 中键旋转 · 单击楼栋进入透视 · 单击楼面选层</div>
-<button id="demo-back" style="display:none; position:fixed; top:70px; left:50%; transform:translateX(-50%); z-index:56; background:rgba(20,30,40,.85); color:#cfe0f2; border:1px solid rgba(0,229,255,.4); border-radius:18px; padding:7px 24px; font-size:13px; letter-spacing:2px; cursor:pointer;">← 返回总览</button>
+<button id="demo-back" style="display:none; position:fixed; top:calc(100vw * 70 / 1920); left:50%; transform:translateX(-50%); z-index:56; background:rgba(20,30,40,.85); color:#cfe0f2; border:1px solid rgba(0,229,255,.4); border-radius:18px; padding:7px 24px; font-size:13px; letter-spacing:2px; cursor:pointer;">← 返回总览</button>
 <div id="topbar">
   <div class="tb-inner">
     <button id="logo-home-btn" title="返回总览" aria-label="返回总览"><img src="/digital-twin/assets/ui/Logo.png?v=595cb9a2" alt="元杰瑞智"></button>
+    <div class="tb-weather" id="rt-weather">杭州 · 获取天气中…</div>
     <button id="xray-top-btn" class="tb-img-btn" title="全楼透视（10 栋同时半透明，可见楼内机器人与轨迹）" aria-label="全楼透视" aria-pressed="false">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12c2-4.7 5.3-7 10-7s8 2.3 10 7c-2 4.7-5.3 7-10 7S4 16.7 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
       <span>透视</span>
@@ -133,7 +134,6 @@
     </button>
     <div class="tb-datetime"><span id="rt-date"></span><span id="rt-clock"></span></div>
   </div>
-  <div class="tb-weather" id="rt-weather">杭州 · 获取天气中…</div>
 </div>
 <button id="hide-left-btn" class="hide-tab" title="收起 / 展开左栏">一键隐藏</button>
 <button id="hide-right-btn" class="hide-tab" title="收起 / 展开右栏">一键隐藏</button>

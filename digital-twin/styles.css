@@ -71,14 +71,14 @@
   .weatherbox button.on { background: #02b7ff; color: #04202f; border-color: #02b7ff; font-weight: 600; }
 
   /* ---------- 顶部标题栏（切图「标题无Logo.png」整幅作背景，logo 独立成图叠加在左侧） ---------- */
-  /* 横幅按 1920px 设计稿绘制：小屏按视口等比例整体缩小（tb-inner），logo 与三按钮永不裁切 */
-  #topbar { position: fixed; top: 0; left: 0; right: 0; height: min(76px, calc(100vw * 76 / 1920)); z-index: 50; display: flex; align-items: center; padding: 0 24px; }
+  /* 横幅按 1920px 设计稿等比缩放：宽屏等比放大铺满全宽（logo 居左、按钮组与日期时间贴右），小屏等比缩小 */
+  #topbar { position: fixed; top: 0; left: 0; right: 0; height: calc(100vw * 76 / 1920); z-index: 50; display: flex; align-items: center; padding: 0 24px; }
   .tb-inner { position: absolute; top: 0; left: 50%; width: 1920px; height: 76px; transform: translateX(-50%); transform-origin: top center; background: url('/digital-twin/assets/ui/标题无Logo.png?v=48380d95') center / 100% 100% no-repeat; }
-  /* 天气锚定横幅：跟在放大后的元杰 logo 右侧（横幅左缘 + 405px），小屏隐藏前不与 logo/按钮重叠 */
-  .tb-weather { position: absolute; left: calc(max(0px, (100% - 1920px) / 2) + 405px); top: 50%; transform: translateY(-50%); display: flex; align-items: center; gap: 6px; font-size: 14px; color: #fff; white-space: nowrap; text-shadow: 0 1px 4px rgba(0,20,50,.8); z-index: 1; }
+  /* 天气在横幅设计坐标系里（405px 处），随横幅等比缩放 */
+  .tb-weather { position: absolute; left: 405px; top: 50%; transform: translateY(-50%); display: flex; align-items: center; gap: 6px; font-size: 14px; color: #fff; white-space: nowrap; text-shadow: 0 1px 4px rgba(0,20,50,.8); z-index: 1; }
   .tb-weather::before { content: '☀'; font-size: 16px; color: #ffd35c; text-shadow: 0 0 8px rgba(255,211,92,.85); }
-  /* 点击元杰 logo 返回总览：logo 独立成图（219×66 缩小 20% → 175×53），上下居中于 76px 横幅 */
-  #logo-home-btn { position: absolute; left: 24px; top: 50%; width: 175px; height: 53px; transform: translateY(-50%); border: none; background: none; cursor: pointer; z-index: 1; }
+  /* 点击元杰 logo 返回总览：logo 独立成图（175×53 再放大 15% → 201×61），上下居中于 76px 横幅 */
+  #logo-home-btn { position: absolute; left: 24px; top: 50%; width: 201px; height: 61px; transform: translateY(-50%); border: none; background: none; cursor: pointer; z-index: 1; }
   #logo-home-btn img { display: block; width: 100%; height: 100%; }
   /* 三个头部按钮：统一「图标图片 + 渐变短文字」结构，底座用各自切图的下半波浪线 */
   .tb-img-btn { position: absolute; border: none; background: none; padding: 0; cursor: pointer; z-index: 1; background-repeat: no-repeat; background-size: 100% 100%; transform: scale(.88); transform-origin: 50% 50%; filter: brightness(1.32) drop-shadow(0 0 7px rgba(0,200,255,.75)); }
@@ -114,7 +114,7 @@
   #greet-apng { position: fixed; left: max(19%, 330px); bottom: 0; height: 20.8vh; width: auto; z-index: 36; pointer-events: none; user-select: none; }
 
   /* ---------- 左右指标栏（蓝湖设计稿样式） ---------- */
-  .charts-col { position: fixed; top: 88px; width: min(350px, 20.8vw); height: calc(100vh - 100px); overflow-y: auto; overflow-x: hidden; z-index: 40; display: flex; flex-direction: column; gap: 12px; transition: transform .4s cubic-bezier(.22,.9,.3,1); scrollbar-width: thin; }
+  .charts-col { position: fixed; top: calc(100vw * 88 / 1920); width: min(350px, 20.8vw); height: calc(100vh - 100vw * 100 / 1920); overflow-y: auto; overflow-x: hidden; z-index: 40; display: flex; flex-direction: column; gap: 12px; transition: transform .4s cubic-bezier(.22,.9,.3,1); scrollbar-width: thin; }
   .charts-col::-webkit-scrollbar { width: 4px; }
   .charts-col::-webkit-scrollbar-thumb { background: rgba(2,183,255,.3); border-radius: 2px; }
   .charts-col::-webkit-scrollbar-track { background: transparent; }

@@ -6958,11 +6958,11 @@ animate();
   requestAnimationFrame(tick);
 })();
 
-// 顶部横幅按 1920px 设计稿等比缩放：小屏整体缩小，logo 与三个按钮保持完整可见
+// 顶部横幅按 1920px 设计稿等比缩放：宽屏放大铺满全宽（logo 居左、按钮组与日期时间贴右），小屏等比缩小
 function syncTopbarScale() {
   const inner = document.querySelector('.tb-inner');
   if (!inner) return;
-  const s = Math.min(1, window.innerWidth / 1920);
+  const s = window.innerWidth / 1920;
   inner.style.transform = `translateX(-50%) scale(${s})`;
 }
 syncTopbarScale();
