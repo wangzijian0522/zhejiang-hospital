@@ -143,7 +143,10 @@ function serveStatic(req, res, file, urlPath, st) {
   const preBrPath = file + '.br';
   const preGzPath = file + '.gz';
   let preBrSize = 0, preGzSize = 0;
-  if (!COMPRESSIBLE.has(ext)) {
+  // Unity 的 .data 排除预压缩：带 Content-Encoding 的响应在 XHR 里 lengthComputable=false，
+  // Unity 加载器算不出下载进度，进度条会全程卡 0%（下载完直接跳 100%）。
+  // .data 本身已内部压缩（gzip 只省 ~22% 流量），宁可传原始字节保进度与省去客户端解压。
+  if (!COMPRESSIBLE.has(ext) && ext !== '.data') {
     if (/\bbr\b/.test(acceptEnc)) { try { preBrSize = fs.statSync(preBrPath).size; } catch (_) {} }
     if (!preBrSize && /\bgzip\b/.test(acceptEnc)) { try { preGzSize = fs.statSync(preGzPath).size; } catch (_) {} }
   }

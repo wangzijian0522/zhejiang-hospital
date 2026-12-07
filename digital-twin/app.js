@@ -6410,6 +6410,7 @@ function setUnityProgress(p, final) {
   if (!eta) return;
   if (final) { eta.textContent = ''; return; }
   if (p < 0.03) { eta.textContent = ' · 正在准备…'; return; }
+  if (p >= 0.9) { eta.textContent = ' · 正在初始化引擎…'; return; }
   if (unityEta.rate > 0.002 && p < 0.95) {
     const secs = Math.min(600, Math.max(1, Math.round((0.97 - p) / unityEta.rate)));
     eta.textContent = secs > 60
