@@ -68,6 +68,12 @@
       <span class="lb">无操作自动巡航</span>
       <span class="panel-slider"><input type="number" id="cruise-idle-min" min="1" max="60" step="1" value="1" autocomplete="off"><span class="pv">分钟</span></span>
     </div>
+    <div class="panel-row">
+      <span class="lb">巡航速度</span>
+      <span class="seg" id="cruise-speed-seg">
+        <button data-lv="1" title="慢">1</button><button data-lv="2" title="较慢">2</button><button data-lv="3" title="默认速度" class="on">3</button><button data-lv="4" title="较快">4</button><button data-lv="5" title="最快">5</button>
+      </span>
+    </div>
     <details class="panel-more" id="tune-more">
       <summary>外立面调光（曝光 / 阳光 / 托底 / 锐度）</summary>
       <div class="panel-hint" id="tune-hint" style="display:none">高保真模式下画面由 Unity 渲染，这组参数只作用于精模；请用上面的「高保真曝光」调亮度</div>
@@ -130,7 +136,7 @@
       <i class="tb-ico ico-cruise" aria-hidden="true"></i><span>巡航</span>
     </button>
     <button id="settings-btn" class="tb-img-btn" title="工作台设置">
-      <i class="tb-ico ico-settings" aria-hidden="true"></i><span>设置</span>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="12" r="3.4"/><path d="M12 2.2v2.8M12 19v2.8M2.2 12H5M19 12h2.8M5.1 5.1l2 2M16.9 16.9l2 2M18.9 5.1l-2 2M7.1 16.9l-2 2"/></svg><span>设置</span>
     </button>
     <div class="tb-datetime"><span id="rt-date"></span><span id="rt-clock"></span></div>
   </div>

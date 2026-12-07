@@ -96,10 +96,11 @@
   .tb-img-btn[aria-pressed="true"] { filter: brightness(1.6) drop-shadow(0 0 12px rgba(0,224,255,1)); }
   .tb-img-btn[aria-pressed="true"]::after { content: ''; position: absolute; left: 16%; right: 16%; bottom: -1px; height: 2px; border-radius: 2px;
     background: linear-gradient(90deg, transparent, #35e0ff, transparent); box-shadow: 0 0 10px #35e0ff; }
-  /* 巡航/设置的图标：从各自切图裁出图标区（radar/六边形），背景定位按裁切比例换算 */
+  /* 巡航的图标：从各自切图裁出图标区（radar/六边形），背景定位按裁切比例换算 */
   .tb-ico { position: relative; display: inline-block; background-repeat: no-repeat; background-size: 185.5px 30.9px; filter: drop-shadow(0 0 4px rgba(0,200,255,.55)); }
   .ico-cruise { width: 25.5px; height: 20px; margin-top: 1px; background-image: url('/digital-twin/assets/ui/开始巡航.png?v=e1f3570b'); background-position: -47.3px -0.9px; }
-  .ico-settings { width: 10.9px; height: 20px; margin-top: 1px; background-image: url('/digital-twin/assets/ui/设置.png?v=dc677e1d'); background-position: -62.7px -0.9px; }
+  /* 设置图标改用内联 SVG 齿轮（原切图里没有独立图标，之前的裁图取到的是「设」字边缘） */
+  #settings-btn svg { position: relative; width: 18px; height: 18px; margin-top: 1px; filter: drop-shadow(0 0 4px rgba(0,200,255,.7)); }
   /* 文字单色（不渐变），与图标同色，辉光交给 .tb-img-btn 的 drop-shadow；首个按钮（透视）恢复自上而下渐变 */
   #xray-top-btn span, #cruise-top-btn span, #settings-btn span { position: relative; }
   #xray-top-btn span { background: linear-gradient(180deg, #05c0ff 8%, #1aa2fe 60%, #2491fe); -webkit-background-clip: text; background-clip: text; color: transparent; }

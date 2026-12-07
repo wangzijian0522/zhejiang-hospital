@@ -1,0 +1,13 @@
+[Unit]
+Description=Twin openTwin raw WS proxy (transparent forwarder)
+After=network.target
+
+[Service]
+WorkingDirectory=/opt/zhejiang-hospital/digital-twin
+ExecStart=/usr/bin/node twin-ws-proxy.js
+Environment=WS_PROXY_PORT=8081
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

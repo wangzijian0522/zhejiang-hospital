@@ -52,8 +52,21 @@ function applyRendererSize() {
   camera.updateProjectionMatrix();
 }
 // 上下文丢失的兜底：允许浏览器恢复上下文，恢复后整页重载自愈（否则画面永远空白）
-renderer.domElement.addEventListener('webglcontextlost', (e) => e.preventDefault());
+renderer.domElement.addEventListener('webglcontextlost', (e) => {
+  e.preventDefault();
+  // 6 秒内没有恢复就强制重载：部分机器上 GPU 掉上下文后不会触发 restored 事件
+  setTimeout(() => { if (renderer.getContext().isContextLost()) location.reload(); }, 6000);
+});
 renderer.domElement.addEventListener('webglcontextrestored', () => location.reload());
+// 白屏看门狗：渲染循环心跳（隐藏标签页 rAF 停摆属正常，跳过检测）
+let lastFrameAt = 0;
+let renderFails = 0;
+setInterval(() => {
+  if (!document.hidden && lastFrameAt && performance.now() - lastFrameAt > 10000) {
+    console.warn('[自愈] 渲染循环停滞超过 10 秒，重载页面');
+    location.reload();
+  }
+}, 5000);
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xcfe2f2);
@@ -1274,7 +1287,8 @@ document.querySelectorAll('.weatherbox button').forEach((b) => {
 const cruiseState = { on: false, automatic: false, angle: 0, r: 215, h: 120, center: new THREE.Vector3(), startPos: new THREE.Vector3(), ease: 1 };
 const cruiseTV = new THREE.Vector3();
 const cruiseButtons = [$('cruise-top-btn')];
-const CRUISE_SPEED = 0.12; // 弧度/秒，约 52 秒一圈
+// 巡航速度 5 档（弧度/秒）：5 档=原速（约52秒一圈），3 档=半速（默认）
+const CRUISE_SPEEDS = [0.03, 0.042, 0.06, 0.085, 0.12];
 // 无操作自动巡航等待时长：分钟，1~60 整数，默认 1；设置面板可改，存 localStorage
 let cruiseIdleMin = (() => { try { const v = Math.round(+localStorage.getItem('dt.cruise.idleMin')); return v >= 1 && v <= 60 ? v : 1; } catch { return 1; } })();
 let cruiseIdleMs = cruiseIdleMin * 60_000;
@@ -1287,6 +1301,15 @@ function setCruiseIdleMin(v) {
 }
 $('cruise-idle-min').addEventListener('change', () => setCruiseIdleMin($('cruise-idle-min').value));
 setCruiseIdleMin(cruiseIdleMin);
+let cruiseSpeedLv = (() => { try { const v = Math.round(+localStorage.getItem('dt.cruise.speedLv')); return v >= 1 && v <= 5 ? v : 3; } catch { return 3; } })();
+function setCruiseSpeedLv(v) {
+  v = Math.min(5, Math.max(1, Math.round(+v || 3)));
+  cruiseSpeedLv = v;
+  document.querySelectorAll('#cruise-speed-seg button').forEach((b) => b.classList.toggle('on', +b.dataset.lv === v));
+  try { localStorage.setItem('dt.cruise.speedLv', String(v)); } catch { /* 隐私模式忽略 */ }
+}
+document.querySelectorAll('#cruise-speed-seg button').forEach((b) => { b.onclick = () => setCruiseSpeedLv(b.dataset.lv); });
+setCruiseSpeedLv(cruiseSpeedLv);
 let lastActivityAt = performance.now();
 let pendingDemoLoads = 0;
 const activePointers = new Set();
@@ -1742,6 +1765,8 @@ function handleLiveMessage(msg) {
     (e.robots || []).forEach((r) => liveState.robots.set(r.robotId, r));
     (e.elevators || []).forEach((el) => liveState.elevators.set(el.controllerId, el));
     (e.tasks || []).forEach((tk) => { if (tk._recvAt == null) tk._recvAt = Date.now(); liveState.tasks.set(tk.intakeId, tk); });
+    // 中控目录恢复（此前流不可用、目录为空）：正在透视的楼栋自动补建楼层板/墙线/平面图
+    if ((e.floors || []).length) onTwinDirectoryRestored();
   }
   if (t === 'snapshot.end') refreshLiveMarkers();
   if (t === 'state.delta' && msg.data) {
@@ -1769,13 +1794,32 @@ function handleLiveMessage(msg) {
     if (liveState.ws) liveState.ws.close();
   }
 }
+// 中控目录恢复后，正在透视的楼栋自动补建楼层板/墙线/平面图（此前流不可用时目录为空）
+let directoryRestoreTimer = null;
+function onTwinDirectoryRestored() {
+  const st = demo6State.active ? demo6State : demo2State.active ? demo2State : null;
+  if (!st || st.plates.size > 0) return;
+  if (directoryRestoreTimer) return;
+  directoryRestoreTimer = setTimeout(async () => {
+    directoryRestoreTimer = null;
+    if (!st.active || st.plates.size > 0) return;
+    const name = st === demo6State ? '6号楼' : '2号楼';
+    if (!floorInfoFor(name)) return;
+    buildFloorStack(st, name);
+    await loadDemoCad(name);
+    upgradeLiveMarkers(name);
+    fpDraw(true);
+  }, 600);
+}
 function connectLive() {
   if (liveState.disabled) return;
   try {
-    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const ws = new WebSocket(`${proto}//${location.host}/twin`);
+    // 统一走中控 WS 透传服务（中控只由该服务单点连接）：?twinws= 可覆盖，默认阿里云 8081
+    const twinWsUrl = new URLSearchParams(location.search).get('twinws')
+      || ((location.protocol === 'https:' ? 'wss://' : 'ws://') + '121.41.198.247:8081/');
+    const ws = new WebSocket(twinWsUrl);
     liveState.ws = ws;
-    ws.onopen = () => console.log('[twin] 已连接本服务中继');
+    ws.onopen = () => console.log('[twin] 已连接中控 WS 透传服务');
     ws.onmessage = (ev) => { try { handleLiveMessage(JSON.parse(ev.data)); } catch (e) { console.warn('[twin] 消息解析失败', e); } };
     ws.onclose = () => {
       if (liveState.ws !== ws) return; // 已主动放弃（如凭证未配置）
@@ -5229,14 +5273,19 @@ const FOCUS_BTN = { '2号楼': 'demo2-btn', '6号楼': 'demo6-btn' };
 async function loadDemoCad(name) {
   const tag = `[${name}透视]`;
   const t0 = Date.now();
-  while (Date.now() - t0 < 10000) {
+  while (Date.now() - t0 < 2500) {
     if (Array.from(liveState.floors.values()).some((f) => f.buildingName === name)) break;
     await new Promise((r) => setTimeout(r, 500));
   }
   const floors = [...liveState.floors.values()]
     .filter((f) => f.buildingName === name && f.floorNumber >= 1)
     .sort((a, b) => a.floorNumber - b.floorNumber);
-  if (!floors.length) { console.warn(tag, '无楼层 CAD 数据（中控目录未就绪）'); return; }
+  if (!floors.length) {
+    console.warn(tag, '无楼层 CAD 数据（中控目录未就绪）');
+    const cur = $('fp-current');
+    if (cur) cur.textContent = '中控目录未就绪，恢复后自动加载';
+    return;
+  }
   await calibrateBuilding(name);
   let drawn = 0;
   for (const f of floors) {
@@ -5486,6 +5535,9 @@ function enterDemo2Focus(bbox, state = demo2State) {
   for (const [g] of saved.groups) g.visible = false;
   if (scene.background) scene.background.set(0x050b14);
   else scene.background = new THREE.Color(0x050b14);
+  // Unity 模式进透视前 clearAlpha=0（画布透明衬 Unity 层）：透视里 Unity 层已隐藏，
+  // 必须恢复不透明清屏，否则任何一帧画空（相机 NaN/异常）都会透出页面白底 = 白屏
+  renderer.setClearAlpha(1);
   scene.fog.color.set(0x050b14);
   renderer.toneMappingExposure = 0.95;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -5522,6 +5574,7 @@ function exitDemo2Focus() {
   renderer.toneMappingExposure = s.exposure;
   renderer.setPixelRatio(s.dpr);
   applyRendererSize();
+  renderer.setClearAlpha(UNITY.on ? 0 : 1); // 回 Unity 总览恢复透明清屏，精模模式保持不透明
   camera.fov = s.fov;
   camera.updateProjectionMatrix();
   renderer.shadowMap.enabled = s.shadow;
@@ -6288,7 +6341,7 @@ $('fp-canvas').onclick = (e) => {
     if (d2 < bestD) { bestD = d2; best = r; }
   }
   if (best) {
-    fpPickFloor(best.floor);
+    // 点击机器人只定位飞行，不切换楼层：fpPickFloor 的「再点当前层回整栋」会清掉平面图圆点
     fpFly(best);
   }
 };
@@ -6839,6 +6892,14 @@ if (new URLSearchParams(location.search).has('ucalib')) {
 
 function animate() {
   requestAnimationFrame(animate);
+  lastFrameAt = performance.now();
+  // 相机/目标坐标 NaN 会导致整帧画空（白屏）：兜底复位视角
+  const cp = camera.position, ct = controls.target;
+  if (![cp.x, cp.y, cp.z, ct.x, ct.y, ct.z].every(Number.isFinite)) {
+    console.warn('[自愈] 相机坐标异常，复位视角');
+    if (overviewCam) { camera.position.copy(overviewCam.pos); controls.target.copy(overviewCam.look); }
+    else location.reload();
+  }
   timer.update();
   const dt = Math.min(timer.getDelta(), 0.1);
   const elapsed = timer.getElapsed();
@@ -6931,7 +6992,7 @@ function animate() {
   if (cruiseState.on) {
     cruiseState.ease = Math.min(1, cruiseState.ease + dt / 1.6);
     const k = cruiseState.ease < 1 ? cruiseState.ease * cruiseState.ease * (3 - 2 * cruiseState.ease) : 1;
-    cruiseState.angle += CRUISE_SPEED * dt;
+    cruiseState.angle += CRUISE_SPEEDS[cruiseSpeedLv - 1] * dt;
     const c = cruiseState.center;
     cruiseTV.set(
       c.x + cruiseState.r * Math.cos(cruiseState.angle),
@@ -6954,7 +7015,16 @@ function animate() {
   stepCut();
   updateLabelLOD();
   stepSimRobots(dt);
-  renderer.render(scene, camera);
+  try {
+    renderer.render(scene, camera);
+    renderFails = 0;
+  } catch (e) {
+    console.error('[渲染] 帧渲染失败', e);
+    if (++renderFails >= 3) {
+      console.error('[渲染] 连续 3 帧失败，重载页面');
+      location.reload();
+    }
+  }
 }
 animate();
 
