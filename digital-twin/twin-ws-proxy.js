@@ -63,12 +63,20 @@ async function connectUpstream() {
   connecting = true;
   try {
     const tk = await getAccessToken();
-    const res = await fetch(CFG.base + '/openTwin/v1/tickets', {
+    const getTicket = (features) => fetch(CFG.base + '/openTwin/v1/tickets', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tk },
-      body: JSON.stringify({ workspaceId: CFG.workspaceId, connectionType: 'server', origin: null }),
+      body: JSON.stringify({ workspaceId: CFG.workspaceId, connectionType: 'server', origin: null, ...(features ? { features } : {}) }),
     });
-    const body = await res.json();
+    // 院区双坐标能力（campus-coordinates-v1）：后端未部署时未知 feature 会被拒绝，回退到不带能力的票据
+    let res = await getTicket(['campus-coordinates-v1']);
+    let body = await res.json();
+    const featuresOk = !!(body.data && Array.isArray(body.data.acceptedFeatures) && body.data.acceptedFeatures.includes('campus-coordinates-v1'));
+    if (body.code !== 0 || !body.data || !body.data.ticket || !featuresOk) {
+      if (body.code === 0 && !featuresOk) console.log('[twin-ws-proxy] 后端未接受 campus-coordinates-v1，回退普通票据');
+      res = await getTicket(null);
+      body = await res.json();
+    }
     if (body.code !== 0 || !body.data || !body.data.ticket) throw new Error('ticket failed: ' + (body.code ?? body.msg ?? res.status));
     const ws = new WebSocket(body.data.wsUrl || CFG.wsUrl);
     await new Promise((resolve, reject) => {

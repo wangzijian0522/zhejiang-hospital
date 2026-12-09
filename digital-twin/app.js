@@ -1280,8 +1280,31 @@ timePlay.onclick = () => {
   timeState.playing = !timeState.playing;
   timePlay.textContent = timeState.playing ? '⏸ 暂停' : '▶ 播放';
 };
+// 手动天气：刷新后保留（存 localStorage）；手动模式下实时天气只更新顶栏文字、不覆盖场景
+let weatherManual = (() => {
+  try {
+    const s = JSON.parse(localStorage.getItem('dt.weather.v1') || 'null');
+    return s && s.manual && WEATHER[s.mode] ? s.mode : null;
+  } catch { return null; }
+})();
+let lastRealCode = null;
 document.querySelectorAll('.weatherbox button').forEach((b) => {
-  b.onclick = () => setWeather(b.dataset.w);
+  const syncOn = () => document.querySelectorAll('.weatherbox button').forEach((x) => x.classList.toggle('on', x.dataset.w === weatherManual));
+  b.onclick = () => {
+    // 再点一次当前手动模式 = 恢复跟随杭州实时天气
+    if (weatherManual === b.dataset.w) {
+      weatherManual = null;
+      try { localStorage.removeItem('dt.weather.v1'); } catch { /* 隐私模式忽略 */ }
+      setWeather(weatherModeFromCode(lastRealCode || 0));
+      syncOn();
+      return;
+    }
+    weatherManual = b.dataset.w;
+    try { localStorage.setItem('dt.weather.v1', JSON.stringify({ mode: b.dataset.w, manual: true })); } catch { /* 隐私模式忽略 */ }
+    setWeather(b.dataset.w);
+    syncOn();
+  };
+  syncOn();
 });
 // ---------- 自动巡航（360° 逆时针环绕医院主体） ----------
 const cruiseState = { on: false, automatic: false, angle: 0, r: 215, h: 120, center: new THREE.Vector3(), startPos: new THREE.Vector3(), ease: 1 };
@@ -1331,13 +1354,13 @@ function startCruise(automatic = false) {
   const bounds = new THREE.Box3();
   realBuildings.forEach(g => bounds.expandByObject(g));
   const sphere = bounds.getBoundingSphere(new THREE.Sphere());
-  // 巡航中心：2号楼正中间（用户指定），注视高度 38m（楼群视觉中心，主塔顶仍完整入画）
+  // 巡航中心：5号楼正中间（用户指定），注视高度 38m（楼群视觉中心，主塔顶仍完整入画）；5号楼缺失时回退 2号楼
   const c = cruiseState.center;
-  const n2 = realBuildings.get('2号楼');
-  if (n2) {
-    const b2 = new THREE.Box3().setFromObject(n2);
-    const c2 = b2.getCenter(new THREE.Vector3());
-    c.set(c2.x, 38, c2.z);
+  const cruiseCenterNode = scene.getObjectByName('5号楼') || realBuildings.get('2号楼');
+  if (cruiseCenterNode) {
+    const bc = new THREE.Box3().setFromObject(cruiseCenterNode);
+    const cc = bc.getCenter(new THREE.Vector3());
+    c.set(cc.x, 38, cc.z);
   } else {
     const cf = computeCampusFocus();
     c.set(cf ? cf.x : sphere.center.x, 38, cf ? cf.z : sphere.center.z);
@@ -1424,7 +1447,8 @@ $('demo-back').onclick = () => {
   if (demo2State.active) stopFocusDemo(demo2State);
   setDemoBack(false);
 };
-setWeather('sunny');
+if (weatherManual) setWeather(weatherManual);
+else setWeather('sunny');
 syncTimeUI();
 
 // ---------- 实时时间 & 杭州实时天气 ----------
@@ -1476,9 +1500,10 @@ async function fetchRealWeather() {
     const j = await res.json();
     const code = j.current.weather_code;
     const temp = Math.round(j.current.temperature_2m);
+    lastRealCode = code;
     rtWeather.textContent = `${WMO_TXT[code] || '多云'} ${temp}°C`;
     rtWeather.title = '杭州实时天气';
-    setWeather(weatherModeFromCode(code));
+    if (!weatherManual) setWeather(weatherModeFromCode(code));
   } catch (e) {
     rtWeather.textContent = '天气获取失败';
     rtWeather.title = '杭州实时天气（获取失败，可手动切换）';
@@ -5766,8 +5791,9 @@ function updateRobotInfoWindows() {
   }
   for (const rec of simInfoEls) projectInfoAnchor(rec.g, rec, items);
   // 悬停高亮：指针落在某台车的锚点附近或它的窗体范围内 → 该窗放大（巡航时不响应，保持固定大小）
+  // 拖拽相机（activePointers 非空）时也不放大：尺寸突变会让本窗和邻近窗换位跳动
   let hot = null, best = Infinity;
-  if (infoPointer && !cruiseState.on) {
+  if (infoPointer && !cruiseState.on && activePointers.size === 0) {
     for (const it of items) {
       const r = it.rect;
       const inside = r && infoPointer.x >= r.l && infoPointer.x <= r.r && infoPointer.y >= r.t && infoPointer.y <= r.b;
@@ -5822,7 +5848,10 @@ function updateRobotInfoWindows() {
     };
     let pick = null, pickIdx = -1;
     const prev = it.cand ?? -1;
-    if (prev >= 0 && prev < cands.length) { const c = tryCand(prev); if (c.cost === 0) { pick = c; pickIdx = prev; } }
+    // 旧候选位在小额代价内就保持（容忍轻微压窗/贴边）：相机移动时逐帧代价抖动不再触发换位，
+    // 候选位之间来回跳是「跳动」的主要来源
+    const KEEP_COST = 60;
+    if (prev >= 0 && prev < cands.length) { const c = tryCand(prev); if (c.cost <= KEEP_COST) { pick = c; pickIdx = prev; } }
     if (!pick) {
       for (let i = 0; i < cands.length; i++) {
         const c = tryCand(i);
