@@ -2075,7 +2075,7 @@ function simSpawn(robots, group, name, bbox, baseY) {
     if (robotXray.on) applyXrayTo(g);
     const rover = {
       mk, name: def.name, floor: def.floor, building: name, bbox: bbox.clone(),
-      wander: def.cad ? null : { tx: g.position.x, tz: g.position.z, timer: 4 },
+      wander: null, // 模拟数据静止不动：室内车也停放在出生点，不随机游走
     };
     rover.win = makeSimInfoWindow(def, g, name);
     robots.push(rover);
@@ -5537,7 +5537,7 @@ function makeFocusStage(bbox) {
 
 function enterDemo2Focus(bbox, state = demo2State) {
   if (focusState.active) return;
-  if (UNITY.on) { document.getElementById('unity-layer').style.display = 'none'; unityHover(null); }
+  if (UNITY.on) { document.getElementById('unity-layer').style.display = 'none'; }
   const groups = [
     mapGroup, surroundGroup, contextRoot, realGroup, groundGroup, vignettePlane,
     devicesGroup, liveGroup, skyDome, cloudGroup, sunDisc, sunHalo, rain, snow,
@@ -5613,7 +5613,7 @@ function exitDemo2Focus() {
     focusState.stage.parent?.remove(focusState.stage);
     focusState.stage = null;
   }
-  if (UNITY.on) { document.getElementById('unity-layer').style.display = 'block'; unityHover(null); }
+  if (UNITY.on) { document.getElementById('unity-layer').style.display = 'block'; }
   focusState.saved = null;
   focusState.center = null;
   CUT.anim = null;
@@ -5771,13 +5771,11 @@ function refreshLiveInfoWindow(rec) {
 // 信息窗防重叠：先把所有锚点投影出来，再按固定顺序给每个窗试候选位（正上带尾巴 → 下/左/右 → 四个斜角 → 外圈），
 // 取第一个不压已放置窗体、不盖住别的锚点、不出屏幕的位置；离开正上位时隐藏尾巴改画引线。
 // 上一帧用过的候选位优先复用，车轻微移动时窗体不会在候选位之间来回跳。
-const INFO_GAP = 12, INFO_PAD = 3, INFO_MARGIN = 6, INFO_HOT_SCALE = 1.15, INFO_HOT_R = 26;
+const INFO_GAP = 12, INFO_PAD = 3, INFO_MARGIN = 6;
 const infoLeaderSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
 infoLeaderSvg.setAttribute('class', 'info-leaders');
 document.body.appendChild(infoLeaderSvg);
 const infoLeaderPool = [];
-let infoPointer = null;
-window.addEventListener('pointermove', (e) => { infoPointer = { x: e.clientX, y: e.clientY }; }, { passive: true });
 function infoCandidates(w, h, gap, up) {
   return [
     [-w / 2, -up - h], [ -w / 2, gap ], [gap, -h / 2], [-gap - w, -h / 2],
@@ -5790,19 +5788,8 @@ function updateRobotInfoWindows() {
     if (projectInfoAnchor(rec.mk.obj, rec, items)) refreshLiveInfoWindow(rec);
   }
   for (const rec of simInfoEls) projectInfoAnchor(rec.g, rec, items);
-  // 悬停高亮：指针落在某台车的锚点附近或它的窗体范围内 → 该窗放大（巡航时不响应，保持固定大小）
-  // 拖拽相机（activePointers 非空）时也不放大：尺寸突变会让本窗和邻近窗换位跳动
-  let hot = null, best = Infinity;
-  if (infoPointer && !cruiseState.on && activePointers.size === 0) {
-    for (const it of items) {
-      const r = it.rect;
-      const inside = r && infoPointer.x >= r.l && infoPointer.x <= r.r && infoPointer.y >= r.t && infoPointer.y <= r.b;
-      const d = Math.hypot(infoPointer.x - it.ax, infoPointer.y - it.ay);
-      if (inside || d <= INFO_HOT_R) { const score = inside ? 0 : d; if (score < best) { best = score; hot = it; } }
-    }
-  }
   // 先全部显示再量尺寸，避免逐个读写交错强制重排
-  for (const it of items) { it.el.style.display = 'block'; it.el.classList.toggle('si-hot', it === hot); it.el.classList.toggle('si-cruise', cruiseState.on); }
+  for (const it of items) { it.el.style.display = 'block'; it.el.classList.toggle('si-cruise', cruiseState.on); }
   for (const it of items) { it.w = it.el.offsetWidth || 128; it.h = it.el.offsetHeight || 40; }
   const vw = window.innerWidth, vh = window.innerHeight;
   const placed = [];
@@ -5816,8 +5803,7 @@ function updateRobotInfoWindows() {
       it.cand = 0;
       continue;
     }
-    const s = it === hot ? INFO_HOT_SCALE : 1;
-    const w = it.w * s, h = it.h * s;
+    const w = it.w, h = it.h;
     const cands = [
       ...infoCandidates(it.w, it.h, INFO_GAP, 11),
       ...infoCandidates(it.w, it.h, INFO_GAP * 2.5, 11 + INFO_GAP * 1.5),
@@ -5988,11 +5974,10 @@ pickCanvas.addEventListener('pointermove', (e) => {
   else {
     const hit = pickBuildingAt(e.clientX, e.clientY);
     pickCanvas.style.cursor = hit ? 'pointer' : '';
-    if (UNITY.on && !xrayAll) unityHover(hit);
   }
 });
 // 指针移到面板/图表等覆盖层上时 canvas 收不到 pointermove，必须在这里清掉手型光标
-pickCanvas.addEventListener('pointerleave', () => { pickCanvas.style.cursor = ''; unityHover(null); infoPointer = null; });
+pickCanvas.addEventListener('pointerleave', () => { pickCanvas.style.cursor = ''; });
 
 // ---------- 楼层平面图侧栏（2D 平面 + 机器人点位，点击定位到 3D） ----------
 const fpState = {
@@ -6553,22 +6538,7 @@ const UNITY_HIDE_GROUPS = () => [mapGroup, surroundGroup, contextRoot, groundGro
   devicesGroup, skyDome, cloudGroup, sunDisc, sunHalo, rain, snow].filter(Boolean);
 
 // 总览里鼠标悬停楼栋 → 让 Unity 把那栋楼变半透明（选中的一定是当前楼栋，切走会还原）
-let unityHoverName = null;
-function unityHover(name) {
-  if (!UNITY.on || !UNITY.ready || !UNITY.instance) return;
-  if (name === unityHoverName) return;
-  unityHoverName = name;
-  try {
-    if (name) {
-      const id = (String(name).match(/^(\d+)号楼/) || [])[1];
-      if (!id) return;
-      UNITY.instance.SendMessage('Main Camera', 'SetBuildingOpacity', 0.35);
-      UNITY.instance.SendMessage('Main Camera', 'SelectBuilding', id);
-    } else {
-      UNITY.instance.SendMessage('Main Camera', 'ClearBuilding');
-    }
-  } catch (e) { /* 实例销毁中 */ }
-}
+// 楼栋悬停高亮已移除：鼠标移入不再改变楼栋透明度/选中状态（保持手型光标提示可点击）
 
 // 后期曝光：Unity 场景默认 0.5 EV，实测偏灰，这里默认 +0.75 EV，可在设置里微调
 const UNITY_EV_DEFAULT = 0.25;
