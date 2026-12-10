@@ -945,7 +945,18 @@ function attachTreeGltf(gltf, parent) {
   const shuNode = root.getObjectByName('shu') || root;
   optimizeTreeMats(shuNode);
   treeInstances = buildTreeInstances(root);
-  if (treeInstances) treeInstances.visible = QUALITY.value !== 'low';
+  if (treeInstances) {
+    treeInstances.visible = QUALITY.value !== 'low';
+    // 树排到半透明楼栋之后绘制（透明通道 + renderOrder 11）：透视时楼栋写深度，楼后的树被正确遮挡，
+    // 否则楼栋半透明却先于树画完、不写深度时，身后的树会从楼体里"穿"出来
+    treeInstances.traverse((o) => {
+      if (o.isMesh || o.isInstancedMesh) {
+        o.renderOrder = 11;
+        const mats = Array.isArray(o.material) ? o.material : [o.material];
+        for (const m of mats) { m.transparent = true; m.needsUpdate = true; }
+      }
+    });
+  }
   console.log('[树木] 实例化', treeInstances ? treeInstances.children.length : 0, '组，',
     treeInstances ? treeInstances.children.reduce((n, g) => n + g.count, 0) : 0, '棵');
 }
@@ -1215,6 +1226,16 @@ const holoMat = new THREE.ShaderMaterial({
   `,
 });
 function flyToPos(pos, look) { if (cruiseState.on) stopCruise(); flyTarget = { pos, look }; }
+// 定位到某台机器人：从当前视角方向退后 24m、抬高到机器人上方，注视机器人本体
+function flyToRobot(p) {
+  let dx = p.x - camera.position.x, dz = p.z - camera.position.z;
+  const d = Math.hypot(dx, dz);
+  if (d < 2) { dx = 0.7; dz = 0.7; } else { dx /= d; dz /= d; }
+  flyToPos(
+    new THREE.Vector3(p.x + dx * 24, Math.max(p.y + 15, 24), p.z + dz * 24),
+    new THREE.Vector3(p.x, p.y, p.z)
+  );
+}
 
 // ---------- 掀顶：选中某层就把该层以上的壳体切掉 ----------
 // 网格走着色器 discard（holoMat 是自定义 ShaderMaterial，不吃 clippingPlanes），
@@ -1446,6 +1467,7 @@ $('demo-back').onclick = () => {
   if (demo6State.active) stopFocusDemo(demo6State);
   if (demo2State.active) stopFocusDemo(demo2State);
   setDemoBack(false);
+  if (overviewCam) flyToPos(overviewCam.pos, overviewCam.look);
 };
 if (weatherManual) setWeather(weatherManual);
 else setWeather('sunny');
@@ -1718,6 +1740,30 @@ function requestFloorFrame(floor) {
     .catch(() => {})
     .finally(() => { frameReq.delete(key); refreshLiveMarkers(); });
 }
+// 单台真机的坐标校准：中控个别车辆推送的 CAD 坐标与图纸有系统性偏差（如医废车29 落在花坛），
+// 按 robotId 在 CAD 坐标上先加偏移（米）再落位，yaw 允许修正（弧度）。
+// 存 localStorage（dt.live.calib），现场可用 window.__dt.setLiveCalib(id, dx, dy, dyaw) 微调。
+const LIVE_CALIB_DEFAULT = {
+  '医废车29': { dx: 53.6, dy: 110.5, dyaw: 0 }, // 样本 (-29.6,-110.5,yaw 3.07) → 6号楼门口道路 (24, 0)
+};
+const LIVE_CALIB = (() => {
+  try {
+    const s = JSON.parse(localStorage.getItem('dt.live.calib') || 'null');
+    return { ...LIVE_CALIB_DEFAULT, ...(s && typeof s === 'object' ? s : {}) };
+  } catch { return { ...LIVE_CALIB_DEFAULT }; }
+})();
+function calibratePose(rid, p) {
+  const r = liveState.robots.get(rid);
+  const c = (r && LIVE_CALIB[r.name]) || LIVE_CALIB[rid];
+  if (!c) return p;
+  return { x: p.x + (c.dx || 0), y: p.y + (c.dy || 0), yawRad: (p.yawRad || 0) + (c.dyaw || 0) };
+}
+function setLiveCalib(rid, dx, dy, dyaw) {
+  LIVE_CALIB[rid] = { dx, dy, dyaw: dyaw || 0 };
+  try { localStorage.setItem('dt.live.calib', JSON.stringify(LIVE_CALIB)); } catch { /* 隐私模式忽略 */ }
+  refreshLiveMarkers();
+}
+
 function refreshLiveMarkers() {
   for (const [rid, mk] of liveMarkers) {
     const r = liveState.robots.get(rid);
@@ -1726,7 +1772,7 @@ function refreshLiveMarkers() {
     const floor = liveState.floors.get(loc.sceneId + '/' + loc.floorKey);
     const xf = floor && buildingTransformFor(floor);
     if (!floor || !xf) { mk.obj.visible = false; continue; }
-    const p = loc.cadPose;
+    const p = calibratePose(rid, loc.cadPose);
     const st = floor.buildingName === '2号楼' ? demo2State : floor.buildingName === '6号楼' ? demo6State : null;
     const key = floor.buildingName + '/' + floor.floorNumber;
     const hasPlan = !!FLOOR_FIT[floor.buildingName];
@@ -1995,6 +2041,7 @@ function makeSimInfoWindow(def, g, buildingName) {
   row.append(loc, bt);
   el.append(head, row);
   document.body.appendChild(el);
+  el.onclick = (ev) => { ev.stopPropagation(); flyToRobot(g.position); setDemoBack(true); };
   const rec = { el, g, floor: def.floor };
   simInfoEls.add(rec);
   return rec;
@@ -2176,7 +2223,8 @@ function syncOpacity() {
     // 只在跨过 100% 时切换混合模式：切换要重编着色器，拖动过程中不能每帧来一次
     if (bldFade.on !== on) {
       m.transparent = on || b.transparent;
-      m.depthWrite = on ? false : b.depthWrite;
+      // 半透明楼栋仍写深度：树/地面等在它之后绘制，靠深度正确遮挡，不再穿模
+      m.depthWrite = true;
       m.renderOrder = on ? 10 : b.renderOrder; // 半透明楼栋永远画在虚化城市之后
       m.needsUpdate = true;
     }
@@ -2458,7 +2506,16 @@ function robotLocText(r) {
   const loc = readyPose(r);
   if (loc) {
     const f = liveState.floors.get(loc.sceneId + '/' + loc.floorKey);
-    if (f) return f.buildingName + ' ' + f.floorNumber + 'F';
+    if (f) {
+      // 1F 且坐标超出该层 CAD 图纸范围 → 室外（如院内道路上的定点车）
+      if (f.floorNumber === 1 && loc.cadPose && f.bounds) {
+        const p = loc.cadPose, b = f.bounds;
+        if (p.x < b.minX || p.x > b.maxX || p.y < b.minY || p.y > b.maxY) {
+          return f.buildingName + ' · 室外';
+        }
+      }
+      return f.buildingName + ' ' + f.floorNumber + 'F';
+    }
   }
   if (poseOutsideBuilding(readyPoseRaw(r))) return '定位异常·超出楼体';
   const raw = readyPoseRaw(r);
@@ -5753,6 +5810,7 @@ function makeLiveInfoWindow(mk, rid) {
   row.append(loc, bt);
   el.append(head, row);
   document.body.appendChild(el);
+  el.onclick = (ev) => { ev.stopPropagation(); flyToRobot(mk.obj.position); setDemoBack(true); };
   const rec = { el, mk, nm, bd, loc, bt, rid };
   liveInfoEls.set(rid, rec);
   return rec;
@@ -5904,45 +5962,21 @@ function pickBuildingAt(clientX, clientY) {
   return null;
 }
 const pickCanvas = renderer.domElement;
-// 透视态里点中哪一层：楼板和立面都算，取离相机更近的那个。
-// 只认楼板的话，整栋态下俯视时最上层楼板永远挡在最前面，点哪儿都是顶楼；
-// 认立面则"点楼体哪一段高度就是哪一层"，两种情况都对得上。
-function pickFloorAt(state, clientX, clientY) {
-  if (!state?.plates?.size) return null;
-  const name = state === demo6State ? '6号楼' : '2号楼';
-  const info = floorInfoFor(name);
-  if (!info) return null;
-  pickNdc.set((clientX / window.innerWidth) * 2 - 1, -(clientY / window.innerHeight) * 2 + 1);
-  pickRay.setFromCamera(pickNdc, camera);
-  const plates = [];
-  for (const [, p] of state.plates) if (p.mesh.visible) plates.push(p.mesh);
-  const plateHit = plates.length ? pickRay.intersectObjects(plates, false)[0] || null : null;
-  const shell = state.shellRef?.bld;
-  // 掀顶后上部壳体只是被着色器丢弃，几何还在，必须按 uCutY 过滤，否则会点中看不见的楼层
-  const cutY = holoMat.uniforms.uCutY.value;
-  const shellHit = shell
-    ? pickRay.intersectObject(shell, true).find((h) => h.object.isMesh && h.point.y <= cutY) || null
-    : null;
-  if (shellHit && (!plateHit || shellHit.distance <= plateHit.distance)) {
-    const n = Math.floor((shellHit.point.y - info.baseY) / info.h) + 1;
-    return n >= 1 && n <= Math.max(...info.floors) ? n : null;
-  }
-  if (plateHit) {
-    for (const [n, p] of state.plates) if (p.mesh === plateHit.object) return n;
-  }
-  return null;
-}
-// 画布点击：总览态点 2/6 号楼进透视；透视态点楼板选层（再点一次 / 点空白回整栋）
+// 画布点击：总览态点 2/6 号楼进透视；透视内已选层时点楼宇外壳（可见部分）返回整栋
 function handleCanvasClick(x, y) {
-  const state = demo2State.active ? demo2State : demo6State.active ? demo6State : null;
-  if (state) {
-    const n = pickFloorAt(state, x, y);
-    if (n == null) focusWhole(state);
-    else if (state.selectedFloor === n) focusWhole(state);
-    else focusFloor(state, n);
+  if (focusState.active) {
+    const state = demo2State.active ? demo2State : demo6State.active ? demo6State : null;
+    if (state && state.selectedFloor != null) {
+      pickNdc.set((x / window.innerWidth) * 2 - 1, -(y / window.innerHeight) * 2 + 1);
+      pickRay.setFromCamera(pickNdc, camera);
+      const shell = state.shellRef?.bld;
+      const cutY = holoMat.uniforms.uCutY.value;
+      if (shell && pickRay.intersectObject(shell, true).some((h) => h.object.isMesh && h.point.y <= cutY)) {
+        focusWhole(state);
+      }
+    }
     return;
   }
-  if (focusState.active) return;
   const name = pickBuildingAt(x, y);
   if (name === '2号楼') startFocusDemo('2号楼', demo2State);
   else if (name === '6号楼') startFocusDemo('6号楼', demo6State);
@@ -5968,10 +6002,9 @@ pickCanvas.addEventListener('pointermove', (e) => {
   const now = performance.now();
   if (now - pickHoverAt < 90) return; // 悬停检测限频，鼠标移动时不必每次都打射线
   pickHoverAt = now;
-  const state = demo2State.active ? demo2State : demo6State.active ? demo6State : null;
-  if (state) pickCanvas.style.cursor = pickFloorAt(state, e.clientX, e.clientY) != null ? 'pointer' : '';
-  else if (focusState.active) pickCanvas.style.cursor = '';
-  else {
+  if (demo2State.active || demo6State.active) { pickCanvas.style.cursor = ''; return; }
+  if (focusState.active) { pickCanvas.style.cursor = ''; return; }
+  {
     const hit = pickBuildingAt(e.clientX, e.clientY);
     pickCanvas.style.cursor = hit ? 'pointer' : '';
   }
@@ -6262,14 +6295,8 @@ function fpRenderRobotList(list, whole) {
   }
 }
 function fpFly(r) {
-  const c = fpState.center || { x: 0, z: 0 };
-  let dx = r.x - c.x, dz = r.z - c.z;
-  const d = Math.hypot(dx, dz);
-  if (d < 2) { dx = 0.7; dz = 0.7; } else { dx /= d; dz /= d; }
-  flyToPos(
-    new THREE.Vector3(r.x + dx * 24, Math.max(r.y + 15, 24), r.z + dz * 24),
-    new THREE.Vector3(r.x, r.y, r.z)
-  );
+  const p = { x: r.x, y: r.y, z: r.z };
+  flyToRobot(p);
 }
 $('fp-close').onclick = () => { fpState.hidden = true; $('floor-plan').classList.remove('show'); };
 // 调试钩子：隐藏标签页 rAF 节流时可用 window.__dt.fpDraw(true) 手动刷新平面图
@@ -6295,6 +6322,8 @@ window.__dt = {
   cadPlanFor, floorInfoFor, modelBandFrame, floorFrame, calibrateBuilding, FLOOR_FIT,
   liveFloorFrame, cadPlanSync, stableBand, prepareShell, focusVeil,
   refreshLiveMarkers, buildingTransformFor,
+  setLiveCalib,
+  get LIVE_CALIB() { return LIVE_CALIB; },
   setHour(h) {
     timeState.hour = h;
     timeState.playing = false;

@@ -265,7 +265,7 @@
   #fp-robots .empty { font-size: 10px; color: #5b7a95; padding: 4px 6px; }
 
   /* 透视模式：机器人跟随信息窗（替代头顶聚光灯/楼层标签）；位置由 JS 候选位布局算出（左上角定位，不再 translate） */
-  .sim-info { position: fixed; z-index: 45; pointer-events: none; min-width: 128px; background: linear-gradient(180deg, rgba(10,26,46,.95), rgba(6,16,30,.95)); border: 1px solid rgba(2,183,255,.45); border-radius: 9px; padding: 6px 9px 5px; box-shadow: 0 4px 18px rgba(0,15,30,.6); transform-origin: center center; transition: transform .12s ease, border-color .12s ease, box-shadow .12s ease; }
+  .sim-info { position: fixed; z-index: 45; pointer-events: auto; cursor: pointer; min-width: 128px; background: linear-gradient(180deg, rgba(10,26,46,.95), rgba(6,16,30,.95)); border: 1px solid rgba(2,183,255,.45); border-radius: 9px; padding: 6px 9px 5px; box-shadow: 0 4px 18px rgba(0,15,30,.6); transform-origin: center center; transition: transform .12s ease, border-color .12s ease, box-shadow .12s ease; }
   .sim-info::after { content: ''; position: absolute; left: 50%; bottom: -7px; width: 12px; height: 12px; transform: translateX(-50%) rotate(45deg); background: rgba(6,16,30,.95); border-right: 1px solid rgba(2,183,255,.45); border-bottom: 1px solid rgba(2,183,255,.45); }
   .sim-info.si-offset::after { display: none; }
   .si-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
