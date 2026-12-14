@@ -96,22 +96,31 @@ curl -o /dev/null -w '%{http_code}' http://121.41.198.247:8080/digital-twin/twin
 ### 4.6 Unity 高保真包（webgl/，不在仓库里）
 
 `digital-twin/webgl/` 约 350MB，被 `.gitignore` 排除，**不会随 git 走**，必须单独同步。
-当前线上包：`build.json version=efdfb03155`（2026-12-02 杭州与楼栋透明度版，data 128.2MB / wasm 16.8MB）。
+当前线上包：`build.json version=1215196464`（2026-12-14 选中建筑树木遮挡版，data 127.7MB / wasm 16.8MB）。
 
 ```bash
-# 1) 传包（排除本地预压缩产物，到服务器再压）
-tar cf - -C digital-twin --exclude '*.br' webgl \
-  | ssh root@121.41.198.247 'tar xf - -C /opt/zhejiang-hospital/digital-twin'
+# 1) 传包到临时目录，校验后再换目录（避免半截文件被线上读到）
+tar czf - -C digital-twin --exclude '*.br' --exclude '*.gz' --exclude '.DS_Store' webgl/SmartHospital \
+  | ssh root@121.41.198.247 'mkdir -p /opt/zhejiang-hospital/.staging && rm -rf /opt/zhejiang-hospital/.staging/webgl && tar xzf - -C /opt/zhejiang-hospital/.staging'
+ssh root@121.41.198.247 'cd /opt/zhejiang-hospital/digital-twin/webgl \
+  && mv SmartHospital SmartHospital.old && mv /opt/zhejiang-hospital/.staging/webgl/SmartHospital .'
 
-# 2) 在服务器生成 .br 并刷新 build.json（.data 128.2MB→90.3MB、.wasm 16.8MB→4.2MB）
-ssh root@121.41.198.247 'cd /opt/zhejiang-hospital && node digital-twin/scripts/precompress.js'
+# 2) 生成 build.json + .wasm.br，并清掉 tar 带上去的 macOS ._* 垃圾（会污染版本哈希）
+ssh root@121.41.198.247 'cd /opt/zhejiang-hospital \
+  && find digital-twin/webgl/SmartHospital -name "._*" -delete \
+  && node digital-twin/scripts/precompress.js \
+  && rm -f digital-twin/webgl/SmartHospital/Build/SmartHospital.data.{br,gz}'
 
-# 3) 检查是否带压缩返回
-curl -sI -H 'Accept-Encoding: br' \
+# 3) 校验：.data 必须【不带】Content-Encoding（带压缩会让 Unity 进度条全程卡 0%）
+curl -sI -H 'Accept-Encoding: br,gzip' \
   http://121.41.198.247:8080/digital-twin/webgl/SmartHospital/Build/SmartHospital.data | grep -i content-encoding
 ```
 
-换 Unity 包后第 2 步必须重跑，否则会退回未压缩传输。页面在没有 webgl/ 时会自动退回 three.js 精模，不会白屏。
+- 换包后第 2 步必须重跑，否则 `build.json` 版本号不变，浏览器会继续用旧包（URL 带 `?v=` + immutable）；
+- `.data` 现在**不做预压缩**（server.js 里对 `.data` 跳过 .br/.gz），所以生成后要删掉那两个文件，省 190MB；
+- `.wasm` 仍走 br（16.8MB → 4.2MB）；
+- 页面在没有 webgl/ 时会自动退回 three.js 精模，不会白屏；
+- 旧包保留为 `webgl/SmartHospital.old`，回滚两条 `mv` 即可。
 
 ## 5. 常用运维命令
 
