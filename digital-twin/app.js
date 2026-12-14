@@ -1885,9 +1885,14 @@ function onTwinDirectoryRestored() {
 function connectLive() {
   if (liveState.disabled) return;
   try {
-    // 统一走中控 WS 透传服务（中控只由该服务单点连接）：?twinws= 可覆盖，默认阿里云 8081
+    // 统一走中控 WS 透传服务（中控只由该服务单点连接）：?twinws= 可覆盖。
+    // 地址按当前页面主机推出来（同一台机器的 8081），避免写死 IP：换域名/上 https 都不用改代码；
+    // 只有本地开发（file/127.0.0.1/localhost）才回落到线上透传服务。
+    const localDev = ['127.0.0.1', 'localhost', ''].includes(location.hostname);
     const twinWsUrl = new URLSearchParams(location.search).get('twinws')
-      || ((location.protocol === 'https:' ? 'wss://' : 'ws://') + '121.41.198.247:8081/');
+      || (localDev
+        ? 'ws://121.41.198.247:8081/'
+        : (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.hostname + ':8081/');
     const ws = new WebSocket(twinWsUrl);
     liveState.ws = ws;
     ws.onopen = () => console.log('[twin] 已连接中控 WS 透传服务');
@@ -2760,16 +2765,6 @@ function renderTaskRecords() {
 }
 
 // ---------- 面板显隐 ----------
-function setChartsVisible(show) {
-  $('charts-left').classList.toggle('show', show);
-  $('charts-panel').classList.toggle('show', show);
-  $('hide-left-btn').classList.toggle('collapsed', !show);
-  $('hide-right-btn').classList.toggle('collapsed', !show);
-  if (show) {
-    initCharts();
-    setTimeout(() => Object.values(chartsState.charts).forEach((c) => c.resize()), 450);
-  }
-}
 $('hide-left-btn').onclick = () => {
   const show = !$('charts-left').classList.contains('show');
   $('charts-left').classList.toggle('show', show);
