@@ -269,10 +269,16 @@ function handleMsg(msg) {
 
 function connect() {
   try {
-    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const ws = new WebSocket(proto + '//' + location.host + '/twin');
+    // 统一走中控 WS 透传服务（与主页面同源）：?twinws= 可覆盖；
+    // 本地开发回落到线上透传，其余按当前主机 + 8081 推导
+    const localDev = ['127.0.0.1', 'localhost', ''].includes(location.hostname);
+    const twinWsUrl = new URLSearchParams(location.search).get('twinws')
+      || (localDev
+        ? 'ws://121.41.198.247:8081/'
+        : (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.hostname + ':8081/');
+    const ws = new WebSocket(twinWsUrl);
     state.ws = ws;
-    ws.onopen = () => setConn(true, '已连接中继，等待快照…');
+    ws.onopen = () => setConn(true, '已连接中控透传，等待快照…');
     ws.onmessage = (ev) => { try { handleMsg(JSON.parse(ev.data)); } catch (e) { logMsg('parse', 'err', '解析失败: ' + e.message); } };
     ws.onclose = () => { setConn(false, '已断开，2 秒后重连…'); setTimeout(connect, 2000); };
     ws.onerror = () => {};
