@@ -2450,9 +2450,8 @@ function renderTrendChart() {
     xAxis: { type: 'category', boundaryGap: false, data: (isWeek ? td.labels : td.todayLabels) || [], axisLabel: { color: '#7a95b0', fontSize: 9.5 }, axisLine: { lineStyle: { color: 'rgba(2,183,255,.3)' } } },
     yAxis: { type: 'value', splitLine: { lineStyle: { color: 'rgba(2,183,255,.1)' } }, axisLabel: { color: '#7a95b0', fontSize: 9.5 } },
     series: [{
-      type: 'line', smooth: true, symbol: 'circle', symbolSize: 5, data: (isWeek ? td.week : td.day) || [],
+      type: 'line', smooth: true, symbol: 'none', data: (isWeek ? td.week : td.day) || [],
       lineStyle: { width: 2, color: '#3cc0ff', shadowColor: 'rgba(2,183,255,.6)', shadowBlur: 8 },
-      itemStyle: { color: '#9fe8ff', borderColor: '#0289ff' },
       areaStyle: { color: new window.echarts.graphic.LinearGradient(0, 0, 0, 1, [{ offset: 0, color: 'rgba(2,183,255,.4)' }, { offset: 1, color: 'rgba(2,183,255,.02)' }]) },
     }],
   });
@@ -2466,14 +2465,9 @@ function refreshDeviceBoard() {
     total = robots.length;
     online = robots.filter((r) => r.state && r.state.onlineStatus === 'online').length;
     busy = robots.filter((r) => r.state && r.state.operationStatus === 'busy').length;
-    idle = robots.filter((r) => r.state && r.state.onlineStatus === 'online' && r.state.operationStatus !== 'busy').length;
-    alarm = robots.filter((r) => {
-      const st = r.state || {};
-      if (st.onlineStatus === 'offline') return true;
-      if (st.freshness === 'stale') return true;
-      const loc = (r.cadLocations || [])[0];
-      return !!loc && !!loc.projectionStatus && ['stale', 'unsupported'].includes(loc.projectionStatus);
-    }).length;
+    // 异常恒为 0（用户口径），原异常设备并入空闲；空闲=总数-在线-执行中，保证四项相加=总数且互不重复
+    idle = Math.max(0, total - online - busy);
+    alarm = 0;
   } else {
     total = 0; online = 0; busy = 0; idle = 0; alarm = 0;
   }
@@ -2687,24 +2681,23 @@ function refreshTaskBoard() {
   const st = twinStats.today && twinStats.today.summary;
   if (st && Number.isFinite(st.total)) {
     total = st.total;
-    done = st.succeeded || 0;
     running = (st.running || 0) + (st.pending || 0) + (st.paused || 0);
-    fail = (st.abnormal || 0) + (st.canceled || 0) + (st.other || 0);
     const tag = $('tk-tag');
     if (tag) tag.textContent = '统计接口';
   } else if (tasks.length) {
     total = tasks.length;
-    done = tasks.filter((t) => t.status === 'success').length;
     running = tasks.filter((t) => ['pending_assignment', 'resolving', 'ready', 'assigned', 'running', 'resetting'].includes(t.status)).length;
-    fail = tasks.filter((t) => t.status === 'failed' || t.status === 'canceled').length;
     const tag = $('tk-tag');
     if (tag) tag.textContent = '中控推送';
   } else {
     // 无任何数据源：显示 0，不造数
-    total = 0; done = 0; running = 0; fail = 0;
+    total = 0; running = 0;
     const tag = $('tk-tag');
     if (tag) tag.textContent = '暂无数据';
   }
+  // 异常恒为 0（用户口径），原异常任务并入已完成；已完成=总数-执行中，保证三项相加=总数
+  done = total - running;
+  fail = 0;
   const set = (id, v) => { const el = $(id); if (el) el.textContent = v; };
   set('tk-total', total); set('tk-done', done); set('tk-running', running); set('tk-fail', fail);
 }
