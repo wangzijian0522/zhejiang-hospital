@@ -5233,6 +5233,9 @@ async function spawnFocusElevator(state, name) {
   const H = bbox.max.y - bbox.min.y;
   const grp = new THREE.Group();
   grp.position.set(wx, bbox.min.y, wz);
+  // 门朝向：CAD +X 方向换算成世界朝向后再翻 180°（门开在电梯厅反侧，现场核对过）
+  const [gx2, gz2] = frame.toWorld(cadX + 1, cadY);
+  grp.rotation.y = Math.atan2(gx2 - wx, gz2 - wz) + Math.PI;
   // 与掀顶联动：选中某层时，该层以上的电梯部分一并裁掉
   const clipMat = (m) => { m.clippingPlanes = [CUT.plane]; m.clipping = true; return m; };
   // 井道：发光体 + 亮描边 + 停靠层圈，整体更醒目
