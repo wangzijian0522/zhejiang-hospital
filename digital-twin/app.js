@@ -1740,12 +1740,12 @@ function requestFloorFrame(floor) {
     .catch(() => {})
     .finally(() => { frameReq.delete(key); refreshLiveMarkers(); });
 }
-// 单台真机的坐标校准：中控个别车辆推送的 CAD 坐标与图纸有系统性偏差（如医废车29 落在花坛），
-// 按 robotId 在 CAD 坐标上先加偏移（米）再落位，yaw 允许修正（弧度）。
+// 单台真机的坐标校准：中控个别车辆推送的 CAD 坐标与图纸有系统性偏差时，按 robotId 在
+// CAD 坐标上先加偏移（米）再落位，yaw 允许修正（弧度）。
 // 存 localStorage（dt.live.calib），现场可用 window.__dt.setLiveCalib(id, dx, dy, dyaw) 微调。
-const LIVE_CALIB_DEFAULT = {
-  '医废车29': { dx: 53.6, dy: 110.5, dyaw: 0 }, // 样本 (-29.6,-110.5,yaw 3.07) → 6号楼门口道路 (24, 0)
-};
+// 医废车29 的旧偏移已移除：该偏移是配中控旧注册（原始地图坐标）用的，中控发布新配准
+// （第 1 版·修订 100）后 CAD 坐标已正确，再叠加旧偏移会把车推到楼外百来米。
+const LIVE_CALIB_DEFAULT = {};
 const LIVE_CALIB = (() => {
   try {
     const s = JSON.parse(localStorage.getItem('dt.live.calib') || 'null');
