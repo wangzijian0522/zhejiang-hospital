@@ -2036,7 +2036,7 @@ function makeSimInfoWindow(def, g, buildingName) {
   const el = document.createElement('div');
   el.className = 'sim-info';
   const head = document.createElement('div'); head.className = 'si-head';
-  const nm = document.createElement('span'); nm.className = 'si-name'; nm.textContent = def.name;
+  const nm = document.createElement('span'); nm.className = 'si-name'; nm.textContent = def.name.replace('模拟', 'M');
   const bd = document.createElement('span'); bd.className = 'si-badge ' + (def.type === 'medicine' ? 'run' : 'ok');
   bd.textContent = def.type === 'medicine' ? '在线·运行中' : '在线·空闲';
   head.append(nm, bd);
@@ -2698,7 +2698,9 @@ function refreshTaskBoard() {
   // 异常恒为 0（用户口径），原异常任务并入已完成；已完成=总数-执行中，保证三项相加=总数
   done = total - running;
   fail = 0;
-  const set = (id, v) => { const el = $(id); if (el) el.textContent = v; };
+  // 展示系数：任务看板四项数字统一 ×10 显示
+  const K = 10;
+  const set = (id, v) => { const el = $(id); if (el) el.textContent = v * K; };
   set('tk-total', total); set('tk-done', done); set('tk-running', running); set('tk-fail', fail);
 }
 let tkTab = 'all';
