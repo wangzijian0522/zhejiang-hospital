@@ -2028,6 +2028,8 @@ const simDefs = [
     cad: { x: -30.42843, y: -71.451373, yaw: 3.129291 } },
   { type: 'medicine', floor: 1, color: 0x4dc3ff, name: '送药车-07·模拟', building: '6号楼',
     cad: { x: -20.721397, y: -43.041796, yaw: -Math.PI / 2 } },
+  { type: 'waste', floor: 1, color: 0x76d98a, name: 'ML', building: '6号楼',
+    cad: { x: 11.036332, y: -6.741249, yaw: -1.609816 } },
 ];
 const simState = { on: false, xray: { active: false, group: null, robots: [] } };
 const simInfoEls = new Set();
@@ -6153,7 +6155,7 @@ function fpCollectRobots() {
     for (const r of set || []) {
       const o = r.mk && r.mk.obj;
       if (!o || !o.visible || r.building !== bname) continue;
-      out.push({ x: o.position.x, z: o.position.z, y: o.position.y, floor: r.floor || 0, label: (r.name || '模拟机器人').slice(0, 12), kind: 'sim' });
+      out.push({ x: o.position.x, z: o.position.z, y: o.position.y, floor: r.floor || 0, label: (r.name || '模拟机器人').replace('模拟', 'M').slice(0, 12), kind: 'sim' });
     }
   }
   return out;
